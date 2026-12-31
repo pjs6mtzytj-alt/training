@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Puls-Trainer Test</title>
+<style>
+:root{--ink:#12202B;--soft:#465A67;--bg:#EEF2F4;--line:#DCE4E8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:0 auto;padding:20px 16px calc(32px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+h1{margin:0;font-size:28px;line-height:1.15}
+h2{margin:0;font-size:20px}
+p{margin:0}
+section{background:#fff;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+button{min-height:50px;padding:8px 14px;border:0;border-radius:12px;background:#E3EAEE;color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;cursor:pointer}
+button.main{background:var(--ink);color:#fff}
+button:disabled{opacity:.45}
+button[aria-pressed=true]{background:var(--ink);color:#fff}
+.row{display:flex;gap:8px}.row>*{flex:1 1 0;min-width:0}
+.soft{color:var(--soft);font-size:15px}
+#pulseBox{border-radius:12px;padding:12px 16px;background:#B3BDC4;display:flex;align-items:baseline;justify-content:space-between}
+#bpm{font-size:84px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+#zone{font-size:18px;font-weight:600;text-align:right}
+#phase{font-size:20px;font-weight:600}
+#left{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+textarea{width:100%;height:150px;border:1px solid #9AABB6;border-radius:10px;padding:10px;font:14px/1.4 ui-monospace,Menlo,monospace;color:var(--ink);background:#fff}
+</style>
+</head>
+<body>
+<main>
+  <h1>Puls-Trainer: Test</h1>
+  <p class="soft">Geh die fünf Punkte der Reihe nach durch. Am Ende kopierst du den Bericht.</p>
+
+  <section>
+    <h2>1. Pulsgurt</h2>
+    <div id="pulseBox"><div id="bpm">--</div><div id="zone">nicht verbunden</div></div>
+    <button class="main" id="connect">Gurt verbinden</button>
+    <p class="soft" id="btMsg">Gurt anlegen und Elektroden anfeuchten. Polar Beat, Polar Flow und Strava vorher ganz schließen.</p>
+    <button id="demo" aria-pressed="false">Ohne Gurt testen (Beispielpuls)</button>
+  </section>
+
+  <section>
+    <h2>2. Töne und Ansagen mit Spotify</h2>
+    <p class="soft">Starte zuerst Musik in Spotify und komm hierher zurück. Probiere beide Arten aus.</p>
+    <div class="row">
+      <button data-mode="transient" aria-pressed="true">Art A: Musik leiser</button>
+      <button data-mode="ambient" aria-pressed="false">Art B: mischen</button>
+    </div>
+    <div class="row"><button id="tFast">Signal „schneller“</button><button id="tSlow">Signal „locker“</button></div>
+    <div class="row"><button id="tSay">Ansage</button><button id="tLate">Signal in 10 s</button></div>
+    <p>Was macht Spotify dabei?</p>
+    <div class="row">
+      <button data-music="läuft weiter" aria-pressed="false">Läuft weiter</button>
+      <button data-music="wird leiser" aria-pressed="false">Wird leiser</button>
+      <button data-music="stoppt" aria-pressed="false">Stoppt</button>
+    </div>
+    <p>Hörst du Signale und Ansage?</p>
+    <div class="row">
+      <button data-hear="beides" aria-pressed="false">Beides</button>
+      <button data-hear="nur Signale" aria-pressed="false">Nur Signale</button>
+      <button data-hear="nichts" aria-pressed="false">Nichts</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Mini-Training, 90 Sekunden</h2>
+    <p class="soft">Lass das Handy liegen und berühre es nicht. So siehst du, ob der Bildschirm anbleibt und die Wechsel von allein kommen.</p>
+    <div class="row" style="align-items:center"><div id="phase">Bereit</div><div id="left" style="text-align:right">1:30</div></div>
+    <button class="main" id="start">Mini-Training starten</button>
+    <p class="soft" id="runMsg">Einfahren, Zone 2, Ausfahren, je 30 Sekunden.</p>
+  </section>
+
+  <section>
+    <h2>4. Datei für Strava</h2>
+    <p class="soft" id="fileMsg">Erst das Mini-Training beenden.</p>
+    <div class="row"><button id="share" disabled>Teilen</button><button id="save" disabled>Speichern</button></div>
+    <button id="copyTcx" disabled>Dateiinhalt kopieren</button>
+  </section>
+
+  <section>
+    <h2>5. Bericht</h2>
+    <p class="soft">Kopieren und Claude im Chat schicken.</p>
+    <textarea id="report" readonly aria-label="Testbericht"></textarea>
+    <button class="main" id="copyRep">Bericht kopieren</button>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ZONES = [[118,'#B3BDC4',1],[138,'#4DB071',2],[158,'#2272B4',3],[178,'#F5C62C',4],[999,'#C4262E',5]];
+const PHASES = [['Einfahren',30],['Zone 2',30],['Ausfahren',30]];
+const TOTAL = PHASES.reduce((s,p) => s + p[1], 0);
+const T = {gurt:'nicht getestet', geraet:'-', trennungen:0, puls:0, art:'transient', musik:{}, hoeren:{},
+  wake:'nicht getestet', training:'nicht getestet', luecke:0, datei:'nicht getestet', fehler:[]};
+let device = null, bpm = null, bpmAt = 0, demoTimer = null, run = null, done = null;
+
+/* ---------- Bericht ---------- */
+function modeText(o){ const n = {transient:'A',ambient:'B'}; return Object.keys(n).map(k => n[k] + ': ' + (o[k] || '-')).join(', '); }
+function report(){
+  $('report').value = [
+    'Puls-Trainer Testbericht',
+    'Web-Bluetooth: ' + (navigator.bluetooth ? 'ja' : 'nein'),
+    'Gurt: ' + T.gurt + ' (' + T.geraet + '), Messwerte: ' + T.puls + ', Trennungen: ' + T.trennungen,
+    'Audio-Steuerung: ' + (navigator.audioSession ? 'ja' : 'nein') + ', Sprachausgabe: ' + ('speechSynthesis' in window ? 'ja' : 'nein'),
+    'Spotify  ' + modeText(T.musik),
+    'Hörbar  ' + modeText(T.hoeren),
+    'Bildschirm wach: ' + T.wake,
+    'Mini-Training: ' + T.training + ', größte Lücke: ' + T.luecke.toFixed(1) + ' s',
+    'Datei: ' + T.datei,
+    'Fehler: ' + (T.fehler.join(' | ') || 'keine'),
+    'Browser: ' + navigator.userAgent
+  ].join('\n');
+}
+function fail(where, e){ T.fehler.push(where + ': ' + (e && e.message !== undefined ? e.name + ' ' + e.message : e)); report(); }
+
+/* ---------- Puls ---------- */
+function showPulse(v, src){
+  if (!(v > 0)) { $('bpm').textContent = '--'; $('zone').textContent = 'kein Kontakt zur Haut'; return; }
+  bpm = v; bpmAt = Date.now();
+  const z = ZONES.find(z => v <= z[0]);
+  $('bpm').textContent = v;
+  $('zone').textContent = (v < 99 ? 'unter Zone 1' : 'Zone ' + z[2]) + (src === 'demo' ? ', Beispiel' : '');
+  $('pulseBox').style.background = z[1];
+  $('pulseBox').style.color = (z[2] === 3 || z[2] === 5) ? '#fff' : '#12202B';
+}
+function onMeasure(e){
+  const d = e.target.value;
+  const v = d.getUint8(0) & 1 ? d.getUint16(1, true) : d.getUint8(1);
+  if (v > 0) T.puls++;
+  showPulse(v);
+  if (T.puls === 1 || T.puls % 15 === 0) report();
+}
+async function openGatt(){
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService('heart_rate');
+  const ch = await svc.getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged', onMeasure);
+  await ch.startNotifications();
+  T.gurt = 'verbunden'; $('btMsg').textContent = 'Verbunden mit ' + (device.name || 'Pulsgurt') + '.'; report();
+}
+async function onDrop(){
+  T.trennungen++; T.gurt = 'getrennt'; bpm = null;
+  $('bpm').textContent = '--'; $('zone').textContent = 'getrennt'; report();
+  for (let i = 1; i <= 5; i++) {
+    $('btMsg').textContent = 'Verbindung verloren. Neuer Versuch ' + i + ' von 5.';
+    await new Promise(r => setTimeout(r, 2000));
+    try { await openGatt(); return; } catch (e) { if (i === 5) fail('Neu verbinden', e); }
+  }
+  $('btMsg').textContent = 'Nicht wieder verbunden. Tippe auf „Gurt verbinden“.';
+}
+$('connect').onclick = async () => {
+  if (!navigator.bluetooth) {
+    T.gurt = 'Browser kann kein Bluetooth';
+    $('btMsg').textContent = 'Dieser Browser kann kein Bluetooth. Öffne die Seite in Bluefy.'; report(); return;
+  }
+  stopDemo();
+  try {
+    const d = await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}]});
+    if (d !== device) { device = d; device.addEventListener('gattserverdisconnected', onDrop); }
+    T.geraet = d.name || 'ohne Namen';
+    $('btMsg').textContent = 'Verbinde ...';
+    await openGatt();
+  } catch (e) {
+    T.gurt = 'nicht verbunden';
+    $('btMsg').textContent = 'Nicht verbunden. Ist der Gurt angelegt und keine andere App damit verbunden?';
+    fail('Gurt', e);
+  }
+};
+function stopDemo(){ if (!demoTimer) return; clearInterval(demoTimer); demoTimer = null; bpm = null; $('demo').setAttribute('aria-pressed','false'); $('bpm').textContent = '--'; $('zone').textContent = 'nicht verbunden'; }
+$('demo').onclick = () => {
+  if (demoTimer) { stopDemo(); return; }
+  if (device && device.gatt.connected) { $('btMsg').textContent = 'Der Gurt ist verbunden, der Beispielpuls ist nicht nötig.'; return; }
+  let v = 104; $('demo').setAttribute('aria-pressed','true');
+  const tick = () => {
+    const goal = run && run.idx === 1 ? 128 : 108;
+    v += Math.sign(goal - v) * (Math.random() < .7 ? 1 : 0) + Math.round(Math.random() * 2 - 1);
+    showPulse(v, 'demo');
+  };
+  tick(); demoTimer = setInterval(tick, 1000);
+};
+
+/* ---------- Ton ---------- */
+let ctx = null, quiet = null;
+function setMode(){ try { if (navigator.audioSession) navigator.audioSession.type = T.art; } catch (e) { fail('Audio-Art', e); } }
+async function audio(){
+  setMode();
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  clearTimeout(quiet);
+  if (ctx.state !== 'running') await ctx.resume();
+  return ctx;
+}
+async function beep(notes){
+  try {
+    const c = await audio(); let t = c.currentTime + .05;
+    for (const [f, len] of notes) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.9, t + .015);
+      g.gain.setValueAtTime(.9, t + len - .03); g.gain.linearRampToValueAtTime(0, t + len);
+      o.connect(g).connect(c.destination); o.start(t); o.stop(t + len + .02); t += len + .1;
+    }
+    const ms = (t - c.currentTime) * 1000 + 150;
+    /* Audio danach freigeben, damit die Musik wieder laut wird */
+    quiet = setTimeout(() => c.suspend().catch(() => {}), ms);
+    await new Promise(r => setTimeout(r, ms - 100));
+  } catch (e) { fail('Ton', e); }
+}
+const fast = () => beep([[880,.13],[880,.13],[880,.13],[1175,.55]]);
+const slow = () => beep([[440,.35],[330,.45]]);
+function say(text){
+  try {
+    if (!('speechSynthesis' in window)) return;
+    setMode();
+    const u = new SpeechSynthesisUtterance(text); u.lang = 'de-DE';
+    const v = speechSynthesis.getVoices().find(v => v.lang && v.lang.replace('_','-').startsWith('de')); if (v) u.voice = v;
+    u.onerror = e => { if (e.error !== 'canceled' && e.error !== 'interrupted') fail('Ansage', e.error); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) { fail('Ansage', e); }
+}
+$('tFast').onclick = fast;
+$('tSlow').onclick = slow;
+$('tSay').onclick = () => say('Halbzeit geschafft. Bleib dran!');
+$('tLate').onclick = async () => {
+  const b = $('tLate'); b.disabled = true;
+  try { await audio(); await ctx.suspend(); } catch (e) { fail('Ton', e); }
+  for (let i = 10; i > 0; i--) { b.textContent = 'Noch ' + i + ' s'; await new Promise(r => setTimeout(r, 1000)); }
+  b.textContent = 'Signal in 10 s'; b.disabled = false; await fast(); say('Jetzt schneller.');
+};
+function group(attr, pick){
+  const all = [...document.querySelectorAll('[data-' + attr + ']')];
+  all.forEach(b => b.onclick = () => { pick(b.dataset[attr]); marks(); report(); });
+}
+function marks(){
+  const on = (a, v) => document.querySelectorAll('[data-' + a + ']').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[a] === v)));
+  on('mode', T.art); on('music', T.musik[T.art]); on('hear', T.hoeren[T.art]);
+}
+group('mode', v => T.art = v); group('music', v => T.musik[T.art] = v); group('hear', v => T.hoeren[T.art] = v);
+
+/* ---------- Bildschirm ---------- */
+let lock = null;
+async function wake(){
+  if (!('wakeLock' in navigator)) { T.wake = 'nicht unterstützt'; return; }
+  try { lock = await navigator.wakeLock.request('screen'); T.wake = 'ja'; }
+  catch (e) { T.wake = 'abgelehnt'; fail('Bildschirm', e); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!run) return;
+  if (document.hidden) run.hidden++; else wake();
+});
+
+/* ---------- Mini-Training ---------- */
+const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+$('start').onclick = async () => {
+  if (run) { finish(true); return; }
+  run = {t0: Date.now(), last: Date.now(), idx: -1, laps: [], hidden: 0, gap: 0, demo: !!demoTimer};
+  $('start').textContent = 'Abbrechen';
+  try { await audio(); } catch (e) { fail('Ton', e); }
+  await wake();
+  $('runMsg').textContent = T.wake === 'ja' ? 'Der Bildschirm sollte jetzt anbleiben.' :
+    'Bildschirm anlassen geht hier nicht automatisch. Stell in den iPhone-Einstellungen die automatische Sperre auf „Nie“.';
+  if (!run) return;
+  run.t0 = run.last = Date.now();
+  run.timer = setInterval(tick, 250); run.nextSample = 0; tick();
+};
+function tick(){
+  const now = Date.now(), el = (now - run.t0) / 1000;
+  run.gap = Math.max(run.gap, (now - run.last) / 1000); run.last = now;
+  if (el >= TOTAL) { finish(false); return; }
+  let acc = 0, i = 0; while (el >= acc + PHASES[i][1]) acc += PHASES[i++][1];
+  if (i !== run.idx) {
+    run.idx = i; run.laps.push({start: run.t0 + acc * 1000, pts: []});
+    $('phase').textContent = PHASES[i][0];
+    if (i === 0) say('Einfahren. Ganz locker.');
+    if (i === 1) fast().then(() => say('Zone zwei. Gleichmäßig treten.'));
+    if (i === 2) slow().then(() => say('Ausfahren. Locker weitertreten.'));
+  }
+  $('left').textContent = mmss(Math.ceil(TOTAL - el));
+  if (el >= run.nextSample) {
+    run.nextSample = Math.floor(el) + 1;
+    if (demoTimer) run.demo = true;
+    if (bpm && now - bpmAt < 5000) run.laps[run.laps.length - 1].pts.push([now, bpm]);
+  }
+}
+function finish(aborted){
+  clearInterval(run.timer);
+  const r = run; run = null; r.end = Math.min(Date.now(), r.t0 + TOTAL * 1000);
+  T.luecke = r.gap;
+  T.training = (aborted ? 'abgebrochen' : 'komplett') + ', Wechsel: ' + Math.max(0, r.laps.length - 1) + ', Bildschirm verlassen: ' + r.hidden + 'x';
+  if (lock) { lock.release().catch(() => {}); lock = null; }
+  $('start').textContent = 'Noch einmal starten'; $('phase').textContent = aborted ? 'Abgebrochen' : 'Geschafft!'; $('left').textContent = mmss(TOTAL);
+  if (!aborted) slow().then(() => say('Geschafft! Starke Einheit.'));
+  const n = r.laps.reduce((s, l) => s + l.pts.length, 0);
+  if (n) {
+    done = {name: 'Training_' + stamp(r.t0) + (r.demo ? '_Beispiel' : '') + '.tcx', text: tcx(r)};
+    T.datei = 'erstellt, ' + n + ' Pulswerte' + (r.demo ? ' (Beispiel)' : '');
+    $('fileMsg').textContent = done.name + ' mit ' + n + ' Pulswerten.' + (r.demo ? ' Enthält Beispielpuls, bitte nicht bei Strava behalten.' : '');
+  } else {
+    done = null; T.datei = 'keine Pulswerte'; $('fileMsg').textContent = 'Keine Pulswerte. Verbinde den Gurt oder nutze den Beispielpuls.';
+  }
+  ['share','save','copyTcx'].forEach(id => $(id).disabled = !done);
+  report();
+}
+
+/* ---------- TCX ---------- */
+function stamp(t){ const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()); }
+function tcx(r){
+  const iso = t => new Date(t).toISOString();
+  const laps = r.laps.map((l, i) => {
+    if (!l.pts.length) return '';
+    const end = i + 1 < r.laps.length ? r.laps[i + 1].start : r.end, h = l.pts.map(p => p[1]);
+    return '<Lap StartTime="' + iso(l.start) + '"><TotalTimeSeconds>' + ((end - l.start) / 1000).toFixed(1) + '</TotalTimeSeconds><DistanceMeters>0</DistanceMeters><Calories>0</Calories>' +
+      '<AverageHeartRateBpm><Value>' + Math.round(h.reduce((a, b) => a + b, 0) / h.length) + '</Value></AverageHeartRateBpm><MaximumHeartRateBpm><Value>' + Math.max(...h) + '</Value></MaximumHeartRateBpm>' +
+      '<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>' +
+      l.pts.map(p => '<Trackpoint><Time>' + iso(p[0]) + '</Time><HeartRateBpm><Value>' + p[1] + '</Value></HeartRateBpm></Trackpoint>').join('') + '</Track></Lap>';
+  }).join('\n');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>' + iso(r.t0) + '</Id>\n' + laps + '\n</Activity></Activities></TrainingCenterDatabase>\n';
+}
+$('share').onclick = async () => {
+  const f = new File([done.text], done.name, {type: 'application/xml'});
+  if (!navigator.canShare || !navigator.canShare({files: [f]})) { T.datei += ', Teilen: nicht möglich'; $('fileMsg').textContent = 'Teilen geht hier nicht. Probiere „Speichern“.'; report(); return; }
+  try { await navigator.share({files: [f]}); T.datei += ', Teilen: ok'; report(); }
+  catch (e) { if (e.name !== 'AbortError') fail('Teilen', e); }
+};
+$('save').onclick = () => {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([done.text], {type: 'application/octet-stream'}));
+  a.href = url; a.download = done.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  T.datei += ', Speichern: versucht'; $('fileMsg').textContent = 'Schau in der App „Dateien“ unter Downloads nach. Ist nichts da, nimm „Dateiinhalt kopieren“.'; report();
+};
+async function copy(text, btn){
+  const old = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Kopiert'; }
+  catch (e) {
+    const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select();
+    btn.textContent = document.execCommand('copy') ? 'Kopiert' : 'Kopieren ging nicht'; t.remove();
+  }
+  setTimeout(() => btn.textContent = old, 1800);
+}
+$('copyTcx').onclick = () => copy(done.text, $('copyTcx'));
+$('copyRep').onclick = () => { report(); copy($('report').value, $('copyRep')); };
+
+if (!navigator.bluetooth) $('btMsg').textContent = 'Dieser Browser kann kein Bluetooth. Öffne die Seite auf dem iPhone in Bluefy.';
+report();
+</script>
+</body>
+</html>
