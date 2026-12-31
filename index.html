@@ -17,7 +17,7 @@ button{min-height:50px;padding:8px 14px;border:0;border-radius:12px;background:#
 button.main{background:var(--ink);color:#fff}
 button:disabled{opacity:.45}
 button[aria-pressed=true]{background:var(--ink);color:#fff}
-.row{display:flex;gap:8px}.row>*{flex:1 1 0;min-width:0}
+.row{display:flex;gap:8px}.row>*{flex:1 1 0;min-width:0}.row button{padding:8px 4px;font-size:16px}
 .soft{color:var(--soft);font-size:15px}
 #pulseBox{border-radius:12px;padding:12px 16px;background:#B3BDC4;display:flex;align-items:baseline;justify-content:space-between}
 #bpm{font-size:84px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
@@ -29,7 +29,7 @@ textarea{width:100%;height:150px;border:1px solid #9AABB6;border-radius:10px;pad
 </head>
 <body>
 <main>
-  <h1>Puls-Trainer: Test</h1>
+  <h1>Puls-Trainer: Test 2</h1>
   <p class="soft">Geh die fünf Punkte der Reihe nach durch. Am Ende kopierst du den Bericht.</p>
 
   <section>
@@ -42,13 +42,19 @@ textarea{width:100%;height:150px;border:1px solid #9AABB6;border-radius:10px;pad
 
   <section>
     <h2>2. Töne und Ansagen mit Spotify</h2>
-    <p class="soft">Starte zuerst Musik in Spotify und komm hierher zurück. Probiere beide Arten aus.</p>
+    <p class="soft">Schalte zuerst den Stummmodus am iPhone aus und stell die Lautstärke hoch. Starte dann Spotify und komm hierher zurück. Probiere B, C und D nacheinander aus und beantworte jeweils die drei Fragen.</p>
     <div class="row">
-      <button data-mode="transient" aria-pressed="true">Art A: Musik leiser</button>
-      <button data-mode="ambient" aria-pressed="false">Art B: mischen</button>
+      <button data-mode="ambient" aria-pressed="true">Art B</button>
+      <button data-mode="file" aria-pressed="false">Art C</button>
+      <button data-mode="playback" aria-pressed="false">Art D</button>
     </div>
     <div class="row"><button id="tFast">Signal „schneller“</button><button id="tSlow">Signal „locker“</button></div>
     <div class="row"><button id="tSay">Ansage</button><button id="tLate">Signal in 10 s</button></div>
+    <p>Stummmodus gerade?</p>
+    <div class="row">
+      <button data-mute="aus" aria-pressed="false">Aus</button>
+      <button data-mute="an" aria-pressed="false">An</button>
+    </div>
     <p>Was macht Spotify dabei?</p>
     <div class="row">
       <button data-music="läuft weiter" aria-pressed="false">Läuft weiter</button>
@@ -58,7 +64,8 @@ textarea{width:100%;height:150px;border:1px solid #9AABB6;border-radius:10px;pad
     <p>Hörst du Signale und Ansage?</p>
     <div class="row">
       <button data-hear="beides" aria-pressed="false">Beides</button>
-      <button data-hear="nur Signale" aria-pressed="false">Nur Signale</button>
+      <button data-hear="nur Signale" aria-pressed="false">Nur Signal</button>
+      <button data-hear="nur Ansage" aria-pressed="false">Nur Ansage</button>
       <button data-hear="nichts" aria-pressed="false">Nichts</button>
     </div>
   </section>
@@ -75,6 +82,12 @@ textarea{width:100%;height:150px;border:1px solid #9AABB6;border-radius:10px;pad
     <h2>4. Datei für Strava</h2>
     <p class="soft" id="fileMsg">Erst das Mini-Training beenden.</p>
     <div class="row"><button id="share" disabled>Teilen</button><button id="save" disabled>Speichern</button></div>
+    <p>Hast du die Datei danach gefunden?</p>
+    <div class="row">
+      <button data-found="über Teilen" aria-pressed="false">Über Teilen</button>
+      <button data-found="über Speichern" aria-pressed="false">Über Speichern</button>
+      <button data-found="nein" aria-pressed="false">Nein</button>
+    </div>
     <button id="copyTcx" disabled>Dateiinhalt kopieren</button>
   </section>
 
@@ -92,23 +105,25 @@ const $ = id => document.getElementById(id);
 const ZONES = [[118,'#B3BDC4',1],[138,'#4DB071',2],[158,'#2272B4',3],[178,'#F5C62C',4],[999,'#C4262E',5]];
 const PHASES = [['Einfahren',30],['Zone 2',30],['Ausfahren',30]];
 const TOTAL = PHASES.reduce((s,p) => s + p[1], 0);
-const T = {gurt:'nicht getestet', geraet:'-', trennungen:0, puls:0, art:'transient', musik:{}, hoeren:{},
+const T = {gurt:'nicht getestet', geraet:'-', trennungen:0, puls:0, art:'ambient', musik:{}, hoeren:{}, stumm:{}, gefunden:'-', ton:{},
   wake:'nicht getestet', training:'nicht getestet', luecke:0, datei:'nicht getestet', fehler:[]};
 let device = null, bpm = null, bpmAt = 0, demoTimer = null, run = null, done = null;
 
 /* ---------- Bericht ---------- */
-function modeText(o){ const n = {transient:'A',ambient:'B'}; return Object.keys(n).map(k => n[k] + ': ' + (o[k] || '-')).join(', '); }
+function modeText(o){ const n = {ambient:'B',file:'C',playback:'D'}; return Object.keys(n).map(k => n[k] + ': ' + (o[k] || '-')).join(', '); }
 function report(){
   $('report').value = [
-    'Puls-Trainer Testbericht',
+    'Puls-Trainer Testbericht 2',
     'Web-Bluetooth: ' + (navigator.bluetooth ? 'ja' : 'nein'),
     'Gurt: ' + T.gurt + ' (' + T.geraet + '), Messwerte: ' + T.puls + ', Trennungen: ' + T.trennungen,
     'Audio-Steuerung: ' + (navigator.audioSession ? 'ja' : 'nein') + ', Sprachausgabe: ' + ('speechSynthesis' in window ? 'ja' : 'nein'),
     'Spotify  ' + modeText(T.musik),
     'Hörbar  ' + modeText(T.hoeren),
+    'Stummmodus  ' + modeText(T.stumm),
+    'Ton-Technik  ' + modeText(T.ton),
     'Bildschirm wach: ' + T.wake,
     'Mini-Training: ' + T.training + ', größte Lücke: ' + T.luecke.toFixed(1) + ' s',
-    'Datei: ' + T.datei,
+    'Datei: ' + T.datei + ', gefunden: ' + T.gefunden,
     'Fehler: ' + (T.fehler.join(' | ') || 'keine'),
     'Browser: ' + navigator.userAgent
   ].join('\n');
@@ -183,17 +198,52 @@ $('demo').onclick = () => {
 
 /* ---------- Ton ---------- */
 let ctx = null, quiet = null;
-function setMode(){ try { if (navigator.audioSession) navigator.audioSession.type = T.art; } catch (e) { fail('Audio-Art', e); } }
+function setMode(){ try { if (navigator.audioSession) navigator.audioSession.type = T.art === 'playback' ? 'playback' : 'ambient'; } catch (e) { fail('Audio-Art', e); } }
 async function audio(){
   setMode();
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   clearTimeout(quiet);
-  if (ctx.state !== 'running') await ctx.resume();
+  if (ctx.state !== 'running') await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1500))]);
   return ctx;
 }
+/* Art C: Signal als Tondatei abspielen */
+const files = {};
+function wav(notes){
+  const sr = 22050, n = Math.ceil(notes.reduce((s, x) => s + x[1] + .1, .05) * sr), b = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0,'RIFF'); b.setUint32(4, 36 + n * 2, true); str(8,'WAVEfmt '); b.setUint32(16,16,true); b.setUint16(20,1,true); b.setUint16(22,1,true);
+  b.setUint32(24,sr,true); b.setUint32(28,sr*2,true); b.setUint16(32,2,true); b.setUint16(34,16,true); str(36,'data'); b.setUint32(40,n*2,true);
+  let t = .05;
+  for (const [f, len] of notes) {
+    for (let i = 0; i < len * sr; i++) {
+      const x = i / sr, env = Math.min(1, x / .015, (len - x) / .03);
+      b.setInt16(44 + (Math.floor(t * sr) + i) * 2, Math.asin(Math.sin(2 * Math.PI * f * x)) / 1.5708 * env * 29000, true);
+    }
+    t += len + .1;
+  }
+  return URL.createObjectURL(new Blob([b.buffer], {type:'audio/wav'}));
+}
+function clip(notes){
+  const k = JSON.stringify(notes);
+  if (!files[k]) { const a = new Audio(wav(notes)); a.preload = 'auto'; files[k] = a; }
+  return files[k];
+}
+/* iOS erlaubt spätere Töne nur, wenn sie einmal beim Antippen gestartet wurden */
+function unlock(){
+  if (T.art !== 'file') return;
+  [FAST, SLOW].forEach(n => { const a = clip(n); a.muted = true; a.play().then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; }); });
+}
 async function beep(notes){
+  if (T.art === 'file') {
+    try {
+      setMode(); const a = clip(notes); a.muted = false; a.currentTime = 0; await a.play();
+      await new Promise(r => { a.onended = r; setTimeout(r, 2500); });
+      T.ton.file = 'abgespielt bis ' + a.currentTime.toFixed(1) + ' s';
+    } catch (e) { T.ton.file = 'Fehler'; fail('Tondatei', e); }
+    report(); return;
+  }
   try {
-    const c = await audio(); let t = c.currentTime + .05;
+    const c = await audio(), c0 = c.currentTime, mode = T.art; let t = c0 + .05;
     for (const [f, len] of notes) {
       const o = c.createOscillator(), g = c.createGain();
       o.type = 'triangle'; o.frequency.value = f;
@@ -203,12 +253,13 @@ async function beep(notes){
     }
     const ms = (t - c.currentTime) * 1000 + 150;
     /* Audio danach freigeben, damit die Musik wieder laut wird */
-    quiet = setTimeout(() => c.suspend().catch(() => {}), ms);
+    if (mode === 'playback') quiet = setTimeout(() => c.suspend().catch(() => {}), ms);
     await new Promise(r => setTimeout(r, ms - 100));
+    T.ton[mode] = c.state + ', lief ' + (c.currentTime - c0).toFixed(1) + ' s'; report();
   } catch (e) { fail('Ton', e); }
 }
-const fast = () => beep([[880,.13],[880,.13],[880,.13],[1175,.55]]);
-const slow = () => beep([[440,.35],[330,.45]]);
+const FAST = [[880,.13],[880,.13],[880,.13],[1175,.55]], SLOW = [[587,.35],[440,.45]];
+const fast = () => beep(FAST), slow = () => beep(SLOW);
 function say(text){
   try {
     if (!('speechSynthesis' in window)) return;
@@ -224,7 +275,8 @@ $('tSlow').onclick = slow;
 $('tSay').onclick = () => say('Halbzeit geschafft. Bleib dran!');
 $('tLate').onclick = async () => {
   const b = $('tLate'); b.disabled = true;
-  try { await audio(); await ctx.suspend(); } catch (e) { fail('Ton', e); }
+  unlock();
+  if (T.art !== 'file') try { await audio(); } catch (e) { fail('Ton', e); }
   for (let i = 10; i > 0; i--) { b.textContent = 'Noch ' + i + ' s'; await new Promise(r => setTimeout(r, 1000)); }
   b.textContent = 'Signal in 10 s'; b.disabled = false; await fast(); say('Jetzt schneller.');
 };
@@ -234,9 +286,10 @@ function group(attr, pick){
 }
 function marks(){
   const on = (a, v) => document.querySelectorAll('[data-' + a + ']').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[a] === v)));
-  on('mode', T.art); on('music', T.musik[T.art]); on('hear', T.hoeren[T.art]);
+  on('mode', T.art); on('music', T.musik[T.art]); on('hear', T.hoeren[T.art]); on('mute', T.stumm[T.art]); on('found', T.gefunden);
 }
 group('mode', v => T.art = v); group('music', v => T.musik[T.art] = v); group('hear', v => T.hoeren[T.art] = v);
+group('mute', v => T.stumm[T.art] = v); group('found', v => T.gefunden = v);
 
 /* ---------- Bildschirm ---------- */
 let lock = null;
@@ -256,7 +309,8 @@ $('start').onclick = async () => {
   if (run) { finish(true); return; }
   run = {t0: Date.now(), last: Date.now(), idx: -1, laps: [], hidden: 0, gap: 0, demo: !!demoTimer};
   $('start').textContent = 'Abbrechen';
-  try { await audio(); } catch (e) { fail('Ton', e); }
+  unlock();
+  if (T.art !== 'file') try { await audio(); } catch (e) { fail('Ton', e); }
   await wake();
   $('runMsg').textContent = T.wake === 'ja' ? 'Der Bildschirm sollte jetzt anbleiben.' :
     'Bildschirm anlassen geht hier nicht automatisch. Stell in den iPhone-Einstellungen die automatische Sperre auf „Nie“.';
