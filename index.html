@@ -100,6 +100,7 @@ td:nth-child(3){font-weight:600}
 #flash[hidden]{display:none}
 #flash b{font:700 min(110px,24vw)/.95 var(--num)}
 #flash span{font-size:28px;font-weight:600}
+#flash i{font-style:normal;font-size:26px;line-height:1.3;font-weight:600;margin-top:14px;padding-top:18px;border-top:2px solid currentColor;min-width:200px;white-space:pre-line}
 dialog{border:0;border-radius:16px;padding:22px 20px;width:min(360px,calc(100vw - 40px));color:var(--ink)}
 dialog::backdrop{background:rgba(18,32,43,.65)}
 dialog div{display:flex;flex-direction:column;gap:12px}
@@ -109,12 +110,12 @@ dialog h2{font:700 28px/1.1 var(--num)}
 </head>
 <body>
 <div id="app"></div>
-<div id="flash" hidden aria-live="assertive"><b></b><span></span></div>
+<div id="flash" hidden aria-live="assertive"><b></b><span></span><i></i></div>
 <dialog id="dlg"><div></div></dialog>
 
 <script>
 'use strict';
-const VERSION = '1.3';
+const VERSION = '1.5';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -146,6 +147,7 @@ const Z = [null,
   {c:'#2272B4', fg:'#FFFFFF', pale:'#174F80', name:'zügig', a:70, b:80},
   {c:'#F5C62C', fg:'#12202B', pale:'#FBE8AE', name:'hart', a:80, b:90},
   {c:'#C4262E', fg:'#FFFFFF', pale:'#861820', name:'maximal', a:90, b:100}];
+const zoneTitle = z => Z[z].name[0].toUpperCase() + Z[z].name.slice(1);
 const maxPulse = () => db.profil.mode === 'age' ? 220 - db.profil.age : db.profil.own;
 const hiOf = (z, m) => Math.floor(m * Z[z].b / 100);
 const loOf = (z, m) => z === 1 ? Math.ceil(m / 2) : hiOf(z - 1, m) + 1;
@@ -157,12 +159,12 @@ function plan(type, c, m){
   const p = [];
   if (type === 'base') {
     p.push(phase('warm', 'Einfahren', c.warm, 1, loOf(1, m), hiOf(1, m), true));
-    p.push(phase('main', 'Zone 2', c.total - c.warm - c.cool, 2, loOf(2, m), hiOf(2, m)));
+    p.push(phase('main', zoneTitle(2), c.total - c.warm - c.cool, 2, loOf(2, m), hiOf(2, m)));
     p.push(phase('cool', 'Ausfahren', c.cool, 1, loOf(1, m), hiOf(1, m), true));
   } else {
     p.push(phase('warm', 'Einfahren', c.warm, 1, loOf(1, m), hiOf(2, m), true));
     for (let i = 1; i <= c.reps; i++) {
-      p.push(phase('work', 'Zügig', c.work, c.zone, loOf(c.zone, m), hiOf(c.zone, m), false, i));
+      p.push(phase('work', zoneTitle(c.zone), c.work, c.zone, loOf(c.zone, m), hiOf(c.zone, m), false, i));
       p.push(phase('rest', 'Locker', c.rest, 1, loOf(1, m), hiOf(2, m), true, i));
     }
     p.push(phase('cool', 'Ausrollen', c.cool, 1, loOf(1, m), hiOf(1, m), true));
@@ -441,8 +443,8 @@ function planInt(){
     <div class="between"><h1>Intervalle</h1><span class="num" style="font-size:28px;white-space:nowrap">${mins(planSec(p))}</span></div>${bars(p, 56)}
     <div class="card" style="padding:4px 8px 4px 16px">
       ${stepper('Einfahren', 'Puls bis ' + hiOf(2, m), '', 'int.warm', 1, 60, 1, c.warm, 'min')}
-      ${stepper('Wiederholungen', 'zügig und locker', '', 'int.reps', 1, 20, 1, c.reps, '×')}
-      ${stepper('Zügig', 'Dauer je Intervall', '', 'int.work', 1, 30, 1, c.work, 'min')}
+      ${stepper('Wiederholungen', Z[c.zone].name + ' und locker', '', 'int.reps', 1, 20, 1, c.reps, '×')}
+      ${stepper(zoneTitle(c.zone), 'Dauer je Intervall', '', 'int.work', 1, 30, 1, c.work, 'min')}
       ${stepper('Zielzone', 'Puls ' + loOf(c.zone, m) + ' bis ' + hiOf(c.zone, m), 'Zone ' + c.zone, 'int.zone', 3, 5, 1, c.zone)}
       ${stepper('Locker', 'Puls bis ' + hiOf(2, m), '', 'int.rest', 1, 30, 1, c.rest, 'min')}
       ${stepper('Ausrollen', 'Puls bis ' + hiOf(1, m), '', 'int.cool', 1, 60, 1, c.cool, 'min')}</div>
@@ -474,7 +476,7 @@ function launch(type){
 }
 function enterRide(first){
   wakeAudio(); signal(first ? 'up' : 'pre'); rideView(); msg(ride.quotes ? quote(ride.phases[ride.idx].k === 'work' ? 'work' : ride.phases[ride.idx].k) : '');
-  if (first) flash(ride.phases[0].label, mins(ride.phases[0].dur));
+  if (first) flash(ride.phases[0].label, mins(ride.phases[0].dur), ride.phases[0]);
   history.pushState({ride: 1}, '');
   keepAwake().then(ok => { if (!ok && !warnedLock && ride) { warnedLock = true; msg('Stell die automatische Sperre auf „Nie“, sonst geht der Bildschirm aus.'); } });
   clearInterval(timer); timer = setInterval(tick, 250); tick();
@@ -491,9 +493,14 @@ function rideView(){
   paintPhase(); ride.zShown = undefined;
 }
 const msg = t => { const e = $('#rMsg'); if (e) { e.textContent = t || ''; e.style.visibility = t ? '' : 'hidden'; } };
-function flash(a, b){ const f = $('#flash'); $('b', f).textContent = a; $('span', f).textContent = b; f.hidden = false; clearTimeout(flashT); flashT = setTimeout(() => f.hidden = true, 2200); }
+/* Hintergrund in der Farbe der Zielzone des neuen Abschnitts */
+function flash(a, b, p){
+  const f = $('#flash'), two = p.cap && p.hi > hiOf(1, ride.max), c = Z[p.z];
+  f.style.background = c.c; f.style.color = c.fg;
+  $('b', f).textContent = a; $('span', f).textContent = b; $('i', f).textContent = `Ziel: Zone ${two ? '1 bis 2' : p.z}\nPuls ${goalOf(p)}`;
+   f.hidden = false; clearTimeout(flashT); flashT = setTimeout(() => f.hidden = true, 2200); }
 $('#flash').onclick = () => $('#flash').hidden = true;
-const nameOf = p => p.k === 'work' ? `Zügig, ${p.n} von ${ride.cfg.reps}` : p.k === 'rest' ? `Locker, ${p.n} von ${ride.cfg.reps}` : p.label;
+const nameOf = p => p.k === 'work' ? `${p.label}, ${p.n} von ${ride.cfg.reps}` : p.k === 'rest' ? `Locker, ${p.n} von ${ride.cfg.reps}` : p.label;
 const goalOf = p => p.cap ? 'bis ' + p.hi : p.lo + ' bis ' + p.hi;
 function paintPhase(){
   const p = ride.phases[ride.idx], n = ride.phases[ride.idx + 1], w = p.hi - p.lo, s0 = p.lo - w / 2, pc = v => Math.max(2, Math.min(98, (v - s0) / (2 * w) * 100));
@@ -502,7 +509,7 @@ function paintPhase(){
   const t = $('.range .t'); t.style.left = (p.cap ? 0 : pc(p.lo)) + '%'; t.style.right = (100 - pc(p.hi)) + '%'; t.style.borderRadius = p.cap ? '10px 0 0 10px' : '0';
   const e = document.querySelectorAll('.ends span');
   e[0].textContent = p.cap ? '' : p.lo; e[0].style.left = pc(p.lo) + '%'; e[1].textContent = p.cap ? 'bis ' + p.hi : p.hi; e[1].style.left = pc(p.hi) + '%';
-  $('#rNext').innerHTML = n ? `Danach<br><b style="font-weight:600">${mins(n.dur)} ${esc(n.k === 'main' ? 'Zone 2' : n.label.toLowerCase())}</b><br>${goalOf(n)}` : '';
+  $('#rNext').innerHTML = n ? `Danach<br><b style="font-weight:600">${mins(n.dur)} ${esc(n.k === 'main' ? n.label : n.label.toLowerCase())}</b><br>${goalOf(n)}` : '';
   const tot = planSec(ride.phases);
   $('#rBars').innerHTML = ride.phases.map((x, i) => `<div style="flex:${x.dur} 1 0;height:${H[x.k]}%;background:var(${i <= ride.idx ? '--fg' : '--pale'})"></div>`).join('') + '<em></em>';
   ride.tot = tot;
@@ -528,7 +535,7 @@ function tick(){
   if (moved) {
     ride.out = 0; ride.lastHint = -99; ride.qAt = -1;
     signal(p.k === 'work' || p.k === 'main' ? 'up' : 'down');
-    paintPhase(); flash(p.k === 'main' ? 'Zone 2' : p.label, p.k === 'work' ? p.n + ' von ' + ride.cfg.reps : mins(p.dur));
+    paintPhase(); flash(p.label, p.k === 'work' ? p.n + ' von ' + ride.cfg.reps + ', ' + mins(p.dur) : mins(p.dur), p);
     if (ride.quotes) msg(quote(p.k === 'work' && p.n === ride.cfg.reps && p.n > 1 ? 'last' : p.k)); else msg('');
     liveSet({...ride, saved: Date.now()});
   }
@@ -536,14 +543,14 @@ function tick(){
   if (p.k === 'cool') {
     if (left <= 0) {
       if (ride.gate === false || ride.met || ride.noPulse > 60 || !ride.hr.slice(start).some(x => x)) { finish(true); return; }
-      if (!ride.ext) { ride.ext = true; signal('hint'); flash('Verlängert', 'Puls noch nicht lange genug unten'); }
+      if (!ride.ext) { ride.ext = true; signal('hint'); flash('Verlängert', 'Puls noch nicht lange genug unten', p); }
     }
   } else if (left <= 3.05) {
     if (ride.ticked !== ride.idx) { ride.ticked = ride.idx; signal('count'); }
   } else if (left <= 15.05 && ride.warned !== ride.idx) {
     /* Nur vor einem härteren Abschnitt: 15 Sekunden vorher ein Hinweis */
     ride.warned = ride.idx; const nx = ride.phases[ride.idx + 1];
-    if (nx.hi > p.hi) { signal('pre'); msg(`Gleich ${nx.k === 'main' ? 'Zone 2' : 'zügig'}: Puls ${goalOf(nx)}`); }
+    if (nx.hi > p.hi) { signal('pre'); msg(`Gleich ${nx.k === 'main' ? nx.label : nx.label.toLowerCase()}: Puls ${goalOf(nx)}`); }
   }
   say(p, into, left);
   paint(p, v, into, left, el);
