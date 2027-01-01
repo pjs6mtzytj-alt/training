@@ -47,6 +47,7 @@ h2{font-size:17px;font-weight:600}
 .v input{width:36px;min-width:0;border:0;border-bottom:2px solid #9AABB6;border-radius:0;background:none;padding:2px 0;text-align:center;font:600 23px/1.1 var(--num)}
 label.v{font-size:18px;white-space:nowrap;display:flex;align-items:baseline;justify-content:center;gap:3px}
 label.v.solo input{width:58px}
+label.v.long{width:88px;font-size:16px}
 .nick{display:block;width:100%;min-height:48px;margin-top:6px;padding:8px 12px;border:1px solid #9AABB6;border-radius:10px;background:#fff;font-size:18px}
 .pm{width:46px;height:46px;border-radius:10px;background:var(--btn);font-size:25px;line-height:1;padding:0}
 .pm:disabled{opacity:.4}
@@ -115,7 +116,7 @@ dialog h2{font:700 28px/1.1 var(--num)}
 
 <script>
 'use strict';
-const VERSION = '1.5';
+const VERSION = '1.6';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -128,7 +129,7 @@ const DEFAULT = {
   profil: {mode: 'age', age: 22, own: 198},
   base: {total: 60, warm: 10, cool: 10},
   int: {warm: 12, reps: 5, work: 3, zone: 4, rest: 3, cool: 10},
-  signal: true, quotes: true, gate: true, seen: false, strap: '', names: {}, rides: []
+  signal: true, quotes: true, gate: true, seen: false, strap: '', names: {}, est: {v2: 24, strava: true}, rides: []
 };
 let db = load();
 function load(){
@@ -152,6 +153,27 @@ const maxPulse = () => db.profil.mode === 'age' ? 220 - db.profil.age : db.profi
 const hiOf = (z, m) => Math.floor(m * Z[z].b / 100);
 const loOf = (z, m) => z === 1 ? Math.ceil(m / 2) : hiOf(z - 1, m) + 1;
 const zoneOf = (v, m) => { if (v < loOf(1, m)) return 0; for (let z = 1; z < 5; z++) if (v <= hiOf(z, m)) return z; return 5; };
+
+/* ===== Kilometer schätzen =====
+   Gleicher Puls heißt ungefähr gleiche Leistung, egal ob schnell getreten oder mit viel Widerstand.
+   Stützpunkte: Anteil am Maximalpuls -> Tempo im Verhältnis zum Tempo in der Mitte von Zone 2. */
+const PACE = [[.35, .5], [.55, .85], [.65, 1], [.75, 1.09], [.85, 1.19], [.95, 1.3], [1.1, 1.38]];
+function paceOf(v, m){
+  const x = v / m; if (x <= PACE[0][0]) return PACE[0][1];
+  for (let i = 1; i < PACE.length; i++) if (x <= PACE[i][0]) { const [a, p] = PACE[i - 1], [b, q] = PACE[i]; return p + (q - p) * (x - a) / (b - a); }
+  return PACE[PACE.length - 1][1];
+}
+/* Zurückgelegte Meter am Ende jeder Sekunde. Kurze Pulslücken werden überbrückt, lange zählen nicht. */
+function metres(r){
+  const v2 = (r.v2 || db.est.v2) / 3.6, out = []; let sum = 0, last = 0, gap = 0;
+  for (const v of r.hr) { if (v) { last = v; gap = 0; } else gap++; if (last && gap <= 30) sum += v2 * paceOf(last, r.max); out.push(sum); }
+  if (Number.isFinite(r.km) && sum > 0) { const k = r.km * 1000 / sum; return out.map(x => x * k); }
+  return out;
+}
+const kmOf = r => { const a = metres(r); return a.length ? a[a.length - 1] / 1000 : 0; };
+const km = n => n.toLocaleString('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+const autoTitle = r => r.type === 'int' ? `Intervalle ${r.cfg.reps} × ${r.cfg.work} min ${zoneTitle(r.cfg.zone)}` : `Grundlagenausdauer ${Math.round(r.hr.length / 60)} min`;
+const nameRide = r => (typeof r.title === 'string' && r.title.trim()) || autoTitle(r);
 
 /* ===== Trainingsplan ===== */
 const phase = (k, label, dur, z, lo, hi, cap, n) => ({k, label, dur: dur * 60, z, lo, hi, cap: !!cap, n: n || 0});
@@ -390,7 +412,7 @@ function home(){
 
 /* unit: Zahl zum Antippen und Eintippen, sonst fester Text */
 const stepper = (name, hint, val, key, min, max, step, v, unit) => `<div class="step"><div class="n"><b>${name}</b><span>${hint}</span></div>
-  <button class="pm" data-step="${key}" data-d="${-step}" data-min="${min}" data-max="${max}" aria-label="${name} verringern" ${v <= min ? 'disabled' : ''}>−</button>${unit === undefined ? `<div class="v" aria-live="polite">${val}</div>` : `<label class="v${unit ? '' : ' solo'}"><input inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="${v}" data-type="${key}" data-min="${min}" data-max="${max}" aria-label="${name}">${unit}</label>`}
+  <button class="pm" data-step="${key}" data-d="${-step}" data-min="${min}" data-max="${max}" aria-label="${name} verringern" ${v <= min ? 'disabled' : ''}>−</button>${unit === undefined ? `<div class="v" aria-live="polite">${val}</div>` : `<label class="v${unit ? (unit.length > 3 ? ' long' : '') : ' solo'}"><input inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="${v}" data-type="${key}" data-min="${min}" data-max="${max}" aria-label="${name}">${unit}</label>`}
   <button class="pm" data-step="${key}" data-d="${step}" data-min="${min}" data-max="${max}" aria-label="${name} erhöhen" ${v >= max ? 'disabled' : ''}>+</button></div>`;
 function setVal(key, n, min, max){
   const [g, k] = key.split('.');
@@ -415,6 +437,10 @@ function profil(){
       <div class="between" style="border-top:1px solid var(--line);padding-top:10px"><span>${age ? '220 − ' + p.age + ' = Maximalpuls' : 'Maximalpuls'}</span><span class="num" style="font-size:28px">${m} bpm</span></div></div>
     <div style="display:flex;flex-direction:column;gap:4px">${[1,2,3,4,5].map(z => `<div class="zone" style="background:${Z[z].c};color:${Z[z].fg}"><div><b>Zone ${z}, ${Z[z].name}</b><span>${Z[z].a} bis ${Z[z].b} %</span></div><div class="num">${loOf(z, m)}–${hiOf(z, m)}</div></div>`).join('')}</div>
     <p class="soft">Die Formel ist ein Richtwert. Dein echter Maximalpuls kann gut 10 Schläge darüber oder darunter liegen.</p>
+    <div class="card" style="padding:4px 8px 4px 16px"><h2 style="padding-top:12px">Kilometer schätzen</h2>
+      ${stepper('Tempo in Zone 2', 'auf flacher Straße', '', 'est.v2', 12, 40, 1, db.est.v2, 'km/h')}
+      <button class="switch" data-flip="est.strava" aria-pressed="${db.est.strava}" style="border-top:1px solid var(--line);padding-right:8px"><span>Kilometer in die Strava-Datei</span><i></i></button>
+      <p class="soft" style="padding:6px 8px 12px 0">Das Rad misst keine Strecke. Die App rechnet aus deinem Puls, wie weit du draußen etwa gekommen wärst.</p></div>
     <button class="big push" data-do="seen">Zonen übernehmen</button></div>`;
 }
 
@@ -622,7 +648,7 @@ function finish(auto){
 }
 function pack(r, auto){
   const k = {v: 1, id: r.id, type: r.type, cfg: r.cfg, max: r.max, t0: r.t0, pauses: r.pauses, starts: r.starts, hr: r.hr, auto: !!auto};
-  k.log = r.log || []; k.strap = r.strap || ''; k.gate = r.gate !== false;
+  k.v2 = db.est.v2; k.log = r.log || []; k.strap = r.strap || ''; k.gate = r.gate !== false;
   k.cool = r.phases[r.idx].k === 'cool' ? {met: r.met, best: r.okBest, seen: r.hr.slice(r.starts[r.idx]).some(x => x)} : null;
   return k;
 }
@@ -670,23 +696,33 @@ function result(id){
   const cool = !r.cool ? 'vorher beendet' : !r.cool.seen ? 'ohne Puls nicht messbar' : r.cool.met ? 'erfüllt' : `nicht erfüllt, ${mmss(r.cool.best)} von 5:00`;
   app.innerHTML = `<div class="page"><button class="link" data-go="history">Alle Fahrten</button>
     <div><h1>${head}</h1><p style="margin-top:8px">${date(r.t0, true)}</p><p>${mmss(r.hr.length)} Fahrzeit${a.n ? `, Puls im Schnitt ${a.avg}, höchstens ${a.top}` : ''}</p>${r.strap ? `<p>Gurt: ${esc(nick(String(r.strap)))}</p>` : ''}${r.gate === false ? '' : `<p>5 min Puls bis ${hiOf(1, r.max)}: ${cool}</p>`}</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px"><label><b style="font-weight:600">Titel</b><input class="nick" id="rTitle" value="${esc(typeof r.title === 'string' ? r.title : '')}" placeholder="${esc(autoTitle(r))}" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+      ${a.n ? `<label><b style="font-weight:600">Strecke in km</b><span class="soft" id="kmNote" style="float:right">${Number.isFinite(r.km) ? 'von dir angepasst' : 'aus dem Puls geschätzt'}</span><input class="nick" id="rKm" inputmode="decimal" value="${km(kmOf(r))}" maxlength="6" autocomplete="off" enterkeyhint="done"></label>` : ''}</div>
     ${a.n ? `<div class="card" style="padding:16px 14px 10px"><h2>${work.length && work.length <= 7 ? 'Höchster Puls je Intervall' : 'Pulsverlauf'}</h2>${chart(r, a)}</div>
     ${work.length ? `<div class="card"><h2 style="margin-bottom:10px">Deine Intervalle</h2><table><thead><tr><th>Nr.</th><th>Schnitt</th><th>Höchster</th><th>Im Ziel</th><th>Erholung<br>nach 1 min</th></tr></thead><tbody>${work.map(s => `<tr><td>${s.n}</td><td>${s.avg || '–'}</td><td>${s.top || '–'}</td><td>${mmss(s.hit)}</td><td>${s.drop === null ? '–' : s.drop >= 0 ? '−' + s.drop : '+' + -s.drop}</td></tr>`).join('')}</tbody></table><p class="soft" style="margin-top:8px">Erholung: So viele Schläge fiel dein Puls in der ersten Minute danach.</p></div>` : ''}
     <div class="card"><h2 style="margin-bottom:12px">Zeit in jeder Zone</h2><div class="zt">${[1,2,3,4,5].map(z => `<span>Zone ${z}</span><i style="width:${a.zs[z] / mx * 100}%;background:${Z[z].c}"></i><b>${mmss(a.zs[z])}</b>`).join('')}${a.zs[0] ? `<span>Darunter</span><i style="width:${a.zs[0] / mx * 100}%;background:#DCE4E8"></i><b>${mmss(a.zs[0])}</b>` : ''}</div></div>
-    <div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Für Strava</h2><button class="big" data-do="share">Datei teilen</button><div class="row2"><button class="second" data-do="download">Speichern</button><button class="second" data-do="copy">Inhalt kopieren</button></div><p class="soft" id="fileMsg">Sichere die Datei in „Dateien“ und lade sie im Browser unter strava.com/upload/select hoch.</p></div>` : '<div class="note">Für diese Fahrt gibt es keine Pulswerte.</div>'}
+    <div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Für Strava</h2><button class="big" data-do="share">Datei teilen</button><div class="row2"><button class="second" data-do="download">Speichern</button><button class="second" data-do="copy">Inhalt kopieren</button></div><div class="row2"><button class="second" data-do="copyTitle">Titel kopieren</button><button class="second" data-do="copyText">Text kopieren</button></div><p class="soft" id="fileMsg">Sichere die Datei in „Dateien“ und lade sie im Browser unter strava.com/upload/select hoch. Titel und Text fügst du dort ein, Strava liest sie nicht aus der Datei. Markiere dort auch „Indoorcycling“.</p></div>` : '<div class="note">Für diese Fahrt gibt es keine Pulswerte.</div>'}
     ${Array.isArray(r.log) && r.log.length ? `<details class="card"><summary style="min-height:30px;cursor:pointer">Tonprotokoll, ${r.log.length} Signale</summary><p class="soft" style="margin-top:8px;overflow-wrap:anywhere">${esc(r.log.map(x => mmss(+x[0]) + ' ' + (TN[x[1]] || '?') + ': ' + x[2]).join(' | '))}</p></details>` : ''}
     <button class="link danger" data-do="del">Fahrt löschen</button>
     <button class="big push" data-go="home">Fertig</button></div>`;
+  $('#rTitle').oninput = e => { r.title = e.target.value; save(); };
+  const k = $('#rKm'); if (k) k.onchange = () => {
+    const t = k.value.trim().replace(',', '.'), n = parseFloat(t);
+    if (!t) delete r.km; else if (Number.isFinite(n) && n >= 0 && n <= 300) { if (km(n) !== km(kmOf(r))) r.km = n; }
+    save(); k.value = km(kmOf(r)); $('#kmNote').textContent = Number.isFinite(r.km) ? 'von dir angepasst' : 'aus dem Puls geschätzt';
+  };
+  app.querySelectorAll('#rTitle,#rKm').forEach(x => x.onkeydown = e => { if (e.key === 'Enter') x.blur(); });
 }
 function hist(){
   app.innerHTML = `<div class="page"><button class="link" data-go="home">Zurück</button><h1>Deine Fahrten</h1>
-    ${db.rides.length ? `<div class="card" style="padding:2px 16px">${db.rides.map(r => { const ok = r.hr.filter(v => v); return `<button class="hist" data-ride="${r.id}"><span><b style="font-weight:600">${title(r.type)}</b><br><span class="soft">${date(r.t0)}${ok.length ? ', Schnitt ' + avg(ok) : ''}</span></span><b class="num" style="font-size:22px">${mins(r.hr.length)}</b></button>`; }).join('')}</div>` : '<p>Hier erscheinen deine Trainings, sobald du die erste Fahrt beendet hast.</p>'}
+    ${db.rides.length ? `<div class="card" style="padding:2px 16px">${db.rides.map(r => { const ok = r.hr.filter(v => v); return `<button class="hist" data-ride="${r.id}"><span><b style="font-weight:600">${esc(nameRide(r))}</b><br><span class="soft">${date(r.t0)}${ok.length ? ', Schnitt ' + avg(ok) + ', ca. ' + km(kmOf(r)) + ' km' : ''}</span></span><b class="num" style="font-size:22px">${mins(r.hr.length)}</b></button>`; }).join('')}</div>` : '<p>Hier erscheinen deine Trainings, sobald du die erste Fahrt beendet hast.</p>'}
     <div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Sicherung</h2><p class="soft">Deine Fahrten liegen nur in diesem Browser. Sichere sie ab und zu als Datei.</p><div class="row2"><button class="second" data-do="backup" ${db.rides.length ? '' : 'disabled'}>Alles sichern</button><button class="second" data-do="restore">Einlesen</button></div><p class="soft" id="fileMsg"></p><input type="file" id="file" accept=".json,application/json" hidden></div></div>`;
   $('#file').onchange = async e => {
     try {
       const d = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(d.rides)) throw 0;
       const good = d.rides.filter(r => r && Number.isFinite(r.id) && Number.isFinite(r.t0) && Number.isFinite(r.max) && ['base','int'].includes(r.type) && r.cfg && Object.values(r.cfg).every(Number.isFinite) && [r.hr, r.starts].every(x => Array.isArray(x) && x.every(Number.isFinite)) && Array.isArray(r.pauses) && r.pauses.every(x => Array.isArray(x) && x.every(Number.isFinite)) && !db.rides.some(x => x.id === r.id));
       if (d.names && typeof d.names === 'object') for (const [n, v] of Object.entries(d.names)) if (typeof v === 'string' && v && n.length < 60 && !(Object.hasOwn(db.names, n) && db.names[n])) db.names[n] = v.slice(0, 24);
+      good.forEach(x => { if (typeof x.title !== 'string') delete x.title; else x.title = x.title.slice(0, 80); if (!Number.isFinite(x.km)) delete x.km; if (!Number.isFinite(x.v2)) delete x.v2; });
       db.rides = db.rides.concat(good).sort((a, b) => b.t0 - a.t0); save(); hist(); $('#fileMsg').textContent = good.length + ' Fahrten eingelesen.';
     } catch (x) { $('#fileMsg').textContent = 'Diese Datei konnte nicht gelesen werden.'; }
   };
@@ -695,12 +731,17 @@ function hist(){
 /* ===== Dateien ===== */
 function stamp(t){ const d = new Date(t), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()); }
 function tcx(r){
-  const a = analyse(r), wall = s => { let t = r.t0 + s * 1000; for (const [at, ms] of r.pauses) if (at <= s) t += ms; return new Date(t).toISOString(); };
+  const a = analyse(r), dist = db.est.strava ? metres(r) : null, at = i => dist ? dist[Math.max(0, Math.min(dist.length - 1, i))] : 0, wall = s => { let t = r.t0 + s * 1000; for (const [from, ms] of r.pauses) if (from <= s) t += ms; return new Date(t).toISOString(); };
   const laps = a.seg.map(s => {
-    let pts = ''; for (let i = s.a; i < s.b && i < r.hr.length; i++) if (r.hr[i]) pts += `<Trackpoint><Time>${wall(i)}</Time><HeartRateBpm><Value>${r.hr[i]}</Value></HeartRateBpm></Trackpoint>`;
-    return pts && `<Lap StartTime="${wall(s.a)}"><TotalTimeSeconds>${s.b - s.a}</TotalTimeSeconds><DistanceMeters>0</DistanceMeters><Calories>0</Calories><AverageHeartRateBpm><Value>${s.avg}</Value></AverageHeartRateBpm><MaximumHeartRateBpm><Value>${s.top}</Value></MaximumHeartRateBpm><Intensity>${s.k === 'rest' ? 'Resting' : 'Active'}</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap>`;
+    let pts = ''; for (let i = s.a; i < s.b && i < r.hr.length; i++) if (r.hr[i]) pts += `<Trackpoint><Time>${wall(i)}</Time>${dist ? `<DistanceMeters>${at(i).toFixed(1)}</DistanceMeters>` : ''}<HeartRateBpm><Value>${r.hr[i]}</Value></HeartRateBpm></Trackpoint>`;
+    return pts && `<Lap StartTime="${wall(s.a)}"><TotalTimeSeconds>${s.b - s.a}</TotalTimeSeconds><DistanceMeters>${dist ? (at(s.b - 1) - (s.a ? at(s.a - 1) : 0)).toFixed(1) : 0}</DistanceMeters><Calories>0</Calories><AverageHeartRateBpm><Value>${s.avg}</Value></AverageHeartRateBpm><MaximumHeartRateBpm><Value>${s.top}</Value></MaximumHeartRateBpm><Intensity>${s.k === 'rest' ? 'Resting' : 'Active'}</Intensity><TriggerMethod>Manual</TriggerMethod><Track>${pts}</Track></Lap>`;
   }).filter(Boolean).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${wall(0)}</Id>\n${laps}\n<Notes>Puls-Trainer: ${title(r.type)}</Notes></Activity></Activities></TrainingCenterDatabase>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Id>${wall(0)}</Id>\n${laps}\n<Notes>${esc(nameRide(r))}</Notes></Activity></Activities></TrainingCenterDatabase>\n`;
+}
+const fileName = r => (stamp(r.t0).slice(0, 10) + ' ' + nameRide(r).replace(/×/g, 'x').replace(/[^\p{L}\p{N} _-]+/gu, ' ').replace(/\s+/g, ' ').trim()).slice(0, 80).trim() + '.tcx';
+function rideText(r){
+  const a = analyse(r), w = a.seg.filter(s => s.k === 'work');
+  return [w.length ? `${w.length} × ${r.cfg.work} min in Zone ${r.cfg.zone}, höchster Puls je Intervall: ${w.map(s => s.top || '–').join(', ')}` : 'Gleichmäßig in Zone 2', `Puls im Schnitt ${a.avg}, höchstens ${a.top}`, db.est.strava ? 'Indoor auf dem Spinningrad, Kilometer aus dem Puls geschätzt' : 'Indoor auf dem Spinningrad'].join('\n');
 }
 const fm = t => { const e = $('#fileMsg'); if (e) e.textContent = t; };
 async function share(name, text, type){
@@ -715,10 +756,10 @@ function download(name, text){
   l.href = u; l.download = name; document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
   fm('Schau in der App „Dateien“ unter Downloads nach ' + name + '.');
 }
-async function copy(text){
+async function copy(text, done){
   let ok = true;
   try { await navigator.clipboard.writeText(text); } catch (e) { const t = document.createElement('textarea'); t.value = text; document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); }
-  fm(ok ? 'Kopiert. Füge den Inhalt in eine Textdatei ein, die auf .tcx endet.' : 'Kopieren ging nicht.');
+  fm(ok ? done || 'Kopiert. Füge den Inhalt in eine Textdatei ein, die auf .tcx endet.' : 'Kopieren ging nicht.');
 }
 
 /* ===== Bedienung ===== */
@@ -740,9 +781,11 @@ const DO = {
   rescue(){ const l = liveGet(); liveSet(null); if (l && l.hr.length) { const k = pack(l, false); store(k); go('result', k.id); } else go('home'); },
   dropLive(){ ask('Fahrt verwerfen?', 'Die unterbrochene Fahrt wird gelöscht.', [['Behalten'], ['Verwerfen', () => { liveSet(null); go('home'); }, 'danger']]); },
   del(){ const id = shown; ask('Fahrt löschen?', 'Das lässt sich nicht rückgängig machen.', [['Behalten'], ['Löschen', () => { db.rides = db.rides.filter(r => r.id !== id); save(); go('history'); }, 'danger']]); },
-  share(){ const r = cur(); share('Training_' + stamp(r.t0) + '.tcx', tcx(r), 'application/xml'); },
-  download(){ const r = cur(); download('Training_' + stamp(r.t0) + '.tcx', tcx(r)); },
+  share(){ const r = cur(); share(fileName(r), tcx(r), 'application/xml'); },
+  download(){ const r = cur(); download(fileName(r), tcx(r)); },
   copy(){ copy(tcx(cur())); },
+  copyTitle(){ copy(nameRide(cur()), 'Titel kopiert. Füge ihn bei Strava ein.'); },
+  copyText(){ copy(rideText(cur()), 'Text kopiert. Füge ihn bei Strava als Beschreibung ein.'); },
   backup(){ share('Puls-Trainer_Sicherung_' + stamp(Date.now()) + '.json', JSON.stringify({rides: db.rides, names: db.names}), 'application/json'); },
   restore(){ $('#file').click(); }
 };
@@ -755,7 +798,7 @@ app.addEventListener('click', e => {
   else if (d.drop) { const n = d.drop; ask('Gurt entfernen?', nick(n) + (n === db.strap ? ' wird vergessen. Beim nächsten Verbinden zeigt die App wieder alle Gurte.' : ' wird aus dem Verzeichnis gelöscht.'), [['Behalten'], ['Entfernen', () => { delete db.names[n]; if (n === db.strap) db.strap = ''; save(); bt(); }, 'danger']]); }
   else if (d.ride) go('result', +d.ride);
   else if (d.mode) { if (d.mode === 'own' && db.profil.mode === 'age') db.profil.own = maxPulse(); db.profil.mode = d.mode; save(); profil(); }
-  else if (d.flip) { db[d.flip] = !db[d.flip]; save(); ({planBase, planInt})[screen](); }
+  else if (d.flip) { const [g, k] = d.flip.split('.'); if (k) db[g][k] = !db[g][k]; else db[g] = !db[g]; save(); const y = window.scrollY; ({profil, planBase, planInt})[screen](); window.scrollTo(0, y); }
   else if (d.step) {
     const [g, k] = d.step.split('.'), D = +d.d, t = db.base.total;
     const now = d.step === 'base.main' ? t - db.base.warm - db.base.cool : db[g][k];
