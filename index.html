@@ -44,6 +44,10 @@ h2{font-size:17px;font-weight:600}
 .step .n b{display:block;font-weight:600;line-height:1.2}
 .step .n span{font-size:14px;color:var(--soft)}
 .step .v{width:70px;text-align:center;font:600 23px/1 var(--num)}
+.v input{width:36px;min-width:0;border:0;border-bottom:2px solid #9AABB6;border-radius:0;background:none;padding:2px 0;text-align:center;font:600 23px/1.1 var(--num)}
+label.v{font-size:18px;white-space:nowrap;display:flex;align-items:baseline;justify-content:center;gap:3px}
+label.v.solo input{width:58px}
+.nick{display:block;width:100%;min-height:48px;margin-top:6px;padding:8px 12px;border:1px solid #9AABB6;border-radius:10px;background:#fff;font-size:18px}
 .pm{width:46px;height:46px;border-radius:10px;background:var(--btn);font-size:25px;line-height:1;padding:0}
 .pm:disabled{opacity:.4}
 .switch{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;padding:0;background:none;text-align:left}
@@ -73,7 +77,8 @@ td:nth-child(3){font-weight:600}
 #ride{--bgc:#EEF2F4;--fg:#12202B;--pale:#D5DFE5;--inv:#fff;position:fixed;inset:0;overflow:auto;background:var(--bgc);color:var(--fg)}
 #ride .in{max-width:520px;min-height:100%;margin:0 auto;padding:max(14px,env(safe-area-inset-top)) 20px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:space-between;gap:10px}
 #ride h1{font-size:30px}
-#rBpm{font:700 min(220px,29vh,54vw)/.82 var(--num);font-variant-numeric:tabular-nums}
+#rBpm{font:700 min(220px,29vh,50vw)/.82 var(--num);font-variant-numeric:tabular-nums}
+#rBt{position:absolute;right:0;top:0;width:46px;height:46px;border-radius:12px;background:var(--pale);color:var(--fg);display:flex;align-items:center;justify-content:center;padding:0}
 #rState{font-size:22px;line-height:1.2;font-weight:600;min-height:53px;margin-top:10px}
 .range{position:relative;height:20px;border-radius:10px;background:var(--pale);margin-top:8px}
 .range .t{position:absolute;top:0;bottom:0;background:var(--fg)}
@@ -90,7 +95,7 @@ td:nth-child(3){font-weight:600}
 .ctrl button{min-height:60px;border-radius:14px;font-size:20px;font-weight:600;padding:4px 10px}
 #rPause{flex:2;background:var(--fg);color:var(--inv)}
 #rEnd{flex:1;background:none;border:2px solid var(--fg);color:var(--fg)}
-@media (max-height:640px){#rState{min-height:27px;margin-top:4px;font-size:20px}#ride .in{gap:5px;padding-top:8px;padding-bottom:8px}.ctrl button{min-height:50px}#rBpm{font-size:min(220px,26vh,54vw)}#rNext{font-size:16px;line-height:1.2}.ends{margin-top:7px}.rest{padding-top:6px}}
+@media (max-height:640px){#rState{min-height:27px;margin-top:4px;font-size:20px}#ride .in{gap:5px;padding-top:8px;padding-bottom:8px}.ctrl button{min-height:50px}#rBpm{font-size:min(220px,26vh,50vw)}#rNext{font-size:16px;line-height:1.2}.ends{margin-top:7px}.rest{padding-top:6px}}
 #flash{position:fixed;inset:0;background:#12202B;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;gap:12px}
 #flash[hidden]{display:none}
 #flash b{font:700 min(110px,24vw)/.95 var(--num)}
@@ -109,7 +114,7 @@ dialog h2{font:700 28px/1.1 var(--num)}
 
 <script>
 'use strict';
-const VERSION = '1.0';
+const VERSION = '1.3';
 const $ = (s, r = document) => r.querySelector(s);
 const app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -122,7 +127,7 @@ const DEFAULT = {
   profil: {mode: 'age', age: 22, own: 198},
   base: {total: 60, warm: 10, cool: 10},
   int: {warm: 12, reps: 5, work: 3, zone: 4, rest: 3, cool: 10},
-  signal: true, quotes: true, seen: false, rides: []
+  signal: true, quotes: true, gate: true, seen: false, strap: '', names: {}, rides: []
 };
 let db = load();
 function load(){
@@ -171,47 +176,102 @@ const title = t => t === 'base' ? 'Grundlagenausdauer' : 'Intervalle';
 const COOL_NEED = 300, COOL_SLIP = 10;
 
 /* ===== Pulsgurt ===== */
-const hr = {dev: null, on: false, bpm: 0, at: 0, busy: false, msg: ''};
+const hr = {dev: null, on: false, bpm: 0, at: 0, busy: false, msg: '', sess: 0};
 const fresh = () => hr.on && hr.bpm > 0 && Date.now() - hr.at < 5000 ? hr.bpm : 0;
-function onHr(e){
-  const d = e.target.value;
-  hr.bpm = d.getUint8(0) & 1 ? d.getUint16(1, true) : d.getUint8(1);
-  hr.at = Date.now(); paintStrap();
-}
+const strapName = () => hr.dev ? hr.dev.name || 'Gurt ohne Namen' : '';
+/* Gurt-Verzeichnis: Gerätename mit Nummer -> eigener Name */
+const nick = n => (Object.hasOwn(db.names, n) && db.names[n]) || n;
+const serial = n => n.replace(/^Polar\s+\S+\s+/, '') || n;
+function know(n){ if (n && !Object.hasOwn(db.names, n)) { db.names[n] = ''; save(); } }
+const foreign = () => !!(hr.on && db.strap && strapName() !== db.strap);
 async function gatt(){
-  const s = await hr.dev.gatt.connect(), v = await s.getPrimaryService('heart_rate'), c = await v.getCharacteristic('heart_rate_measurement');
-  c.addEventListener('characteristicvaluechanged', onHr); await c.startNotifications();
-  hr.on = true; hr.msg = ''; paintStrap();
+  const d = hr.dev, sess = ++hr.sess;
+  const s = await d.gatt.connect(), v = await s.getPrimaryService('heart_rate'), c = await v.getCharacteristic('heart_rate_measurement');
+  if (hr.dev !== d) { try { d.gatt.disconnect(); } catch (e) {} return; }
+  c.addEventListener('characteristicvaluechanged', e => {
+    if (sess !== hr.sess) return;
+    const x = e.target.value;
+    hr.bpm = x.getUint8(0) & 1 ? x.getUint16(1, true) : x.getUint8(1);
+    hr.at = Date.now(); paintStrap();
+  });
+  await c.startNotifications();
+  if (sess !== hr.sess) return;
+  hr.on = true; hr.msg = ''; know(strapName()); if (ride) ride.strap = strapName(); paintStrap();
+}
+/* Gurt bewusst loslassen, ohne dass die App ihn wieder sucht */
+function release(){
+  const d = hr.dev; hr.dev = null; hr.on = false; hr.bpm = 0; hr.sess++;
+  if (d) try { d.gatt.disconnect(); } catch (e) {}
 }
 let retrying = false;
-async function dropped(){
-  hr.on = false; hr.bpm = 0; paintStrap();
+async function dropped(d){
+  if (hr.dev !== d) return;
+  hr.on = false; hr.bpm = 0; hr.sess++; paintStrap();
   if (retrying) return; retrying = true;
   /* Während einer Fahrt dauerhaft weiter versuchen, sonst fünfmal */
-  for (let i = 0; !hr.on && (ride || i < 5); i++) {
+  for (let i = 0; hr.dev && !hr.on && (ride || i < 5); i++) {
     await new Promise(r => setTimeout(r, Math.min(2000 + i * 1000, 8000)));
-    if (hr.on || hr.busy) break;
+    if (hr.on || !hr.dev) break;
+    if (hr.busy) continue;
     try { await gatt(); } catch (e) {}
   }
   retrying = false; paintStrap();
 }
-async function connect(){
+/* Ist ein Gurt gemerkt, zeigt die Auswahl nur diesen. all = alle Pulsgurte in der Nähe */
+async function connect(all){
   if (hr.busy) return;
   if (!navigator.bluetooth) { ask('Kein Bluetooth', 'Dieser Browser kann den Gurt nicht verbinden. Öffne die App auf dem iPhone in Bluefy.', [['Verstanden']]); return; }
+  const only = !all && db.strap; let picked = false;
   hr.busy = true; hr.msg = 'Verbinde ...'; paintStrap();
   try {
-    const d = await navigator.bluetooth.requestDevice({filters: [{services: ['heart_rate']}]});
-    if (d !== hr.dev) { hr.dev = d; d.addEventListener('gattserverdisconnected', dropped); }
+    const d = await navigator.bluetooth.requestDevice({filters: [only ? {name: db.strap, services: ['heart_rate']} : {services: ['heart_rate']}]});
+    picked = true;
+    if (d !== hr.dev) { release(); hr.dev = d; d.addEventListener('gattserverdisconnected', () => dropped(d)); }
     await gatt();
-  } catch (e) { hr.msg = 'Nicht verbunden. Gurt anlegen, Polar- und Strava-App schließen.'; }
+  } catch (e) {
+    hr.msg = picked ? 'Nicht verbunden. Gurt anlegen und andere Apps schließen.' : only ? 'Dein Gurt wurde nicht verbunden.' : 'Kein Gurt gewählt.';
+    if (picked && !hr.on) release();
+  }
   hr.busy = false; paintStrap();
+  if (hr.on && !db.strap && !ride && screen !== 'bt') askMine();
 }
+function askMine(){
+  ask('Ist das dein Gurt?', strapName() + '. Gemerkt zeigt die App beim Verbinden künftig nur noch diesen an.', [['Ja, merken', () => { db.strap = strapName(); save(); go(screen); }], ['Nein, anderen wählen', () => connect(true)], ['Nur dieses Mal']]);
+}
+let btKey = '';
 function paintStrap(){
-  const b = $('#strap'); if (!b) return;
   const v = fresh();
+  if (screen === 'bt' && !ride) { const k = [hr.on, hr.busy, strapName(), hr.msg, retrying, db.strap].join(); if (k !== btKey && !(document.activeElement && document.activeElement.dataset.nick)) bt(); const p = $('#btPulse'); if (p) p.textContent = v || '--'; }
+  const b = $('#strap'); if (!b) return;
   b.innerHTML = hr.on
-    ? `<span style="display:flex;align-items:center;gap:10px"><span class="dot on"></span>Pulsgurt verbunden</span><span class="num" style="font-size:28px">${v || '--'} <small style="font-size:17px;font-weight:600">bpm</small></span>`
+    ? `<span style="display:flex;align-items:center;gap:10px;min-width:0"><span class="dot on"></span><span>${foreign() ? 'Fremder Gurt: ' : ''}${esc(nick(strapName()))}</span></span><span class="num" style="font-size:28px;white-space:nowrap">${v || '--'} <small style="font-size:17px;font-weight:600">bpm</small></span>`
     : `<span style="display:flex;align-items:center;gap:10px"><span class="dot"></span><span>${esc(hr.msg || (retrying ? 'Verbindung verloren, suche ...' : 'Pulsgurt nicht verbunden'))}</span></span><button class="second" data-do="connect" style="width:auto;padding:8px 16px" ${hr.busy ? 'disabled' : ''}>Verbinden</button>`;
+}
+function bt(){
+  btKey = [hr.on, hr.busy, strapName(), hr.msg, retrying, db.strap].join();
+  const list = [...new Set([db.strap, hr.on ? strapName() : '', ...Object.keys(db.names)])].filter(Boolean), dis = hr.busy ? 'disabled' : '', mine = hr.on && strapName() === db.strap;
+  app.innerHTML = `<div class="page"><button class="link" data-go="home">Zurück</button><h1>Bluetooth</h1>
+    <div class="card" style="display:flex;flex-direction:column;gap:12px">
+      ${hr.on ? `<div class="between" style="align-items:center"><span><b style="font-weight:600;font-size:19px">${esc(nick(strapName()))}</b><br><span class="soft">${mine ? 'Verbunden, dein Gurt' : 'Verbunden'}</span></span><span class="num" style="font-size:44px;line-height:1"><span id="btPulse">--</span> <small style="font-size:17px;font-weight:600">bpm</small></span></div>
+        ${foreign() ? `<div class="note">Das ist nicht dein gemerkter Gurt (${esc(nick(db.strap))}).</div>` : ''}
+        ${mine ? '' : `<button class="big" data-do="mine">Als meinen Gurt merken</button>`}
+        <button class="second" data-do="release">Trennen</button>`
+      : `<div><b style="font-weight:600;font-size:19px">${hr.busy ? 'Verbinde ...' : retrying ? 'Verbindung verloren, suche ...' : 'Kein Gurt verbunden'}</b>${hr.msg && !hr.busy ? `<p class="soft">${esc(hr.msg)}</p>` : ''}</div>
+        <button class="big" data-do="connect" ${dis}>${db.strap ? 'Meinen Gurt verbinden' : 'Gurt verbinden'}</button>${hr.dev && retrying ? '<button class="second" data-do="release">Suche beenden</button>' : ''}`}
+      ${hr.on || db.strap ? `<button class="second" data-do="other" ${dis}>Anderen Gurt wählen</button>` : ''}</div>
+    <div class="card" style="display:flex;flex-direction:column;gap:14px"><h2>Gurt-Verzeichnis</h2>
+      ${list.length ? list.map(n => `<div style="display:flex;flex-direction:column;gap:4px"><label><span class="between"><b style="font-weight:600">${esc(serial(n))}</b><span class="soft">${n === db.strap ? 'dein Gurt' : ''}</span></span><input class="nick" data-nick="${esc(n)}" value="${esc(db.names[n] || '')}" maxlength="24" autocomplete="off" enterkeyhint="done" placeholder="Name eingeben"></label>${hr.on && n === strapName() && n !== db.strap ? '' : `<button class="link" data-drop="${esc(n)}" style="min-height:40px;font-size:15px">Aus Verzeichnis entfernen</button>`}</div>`).join('') : '<p>Noch leer. Jeder Gurt, den du verbindest, erscheint hier.</p>'}
+      <p class="soft">Der Name gehört fest zur Nummer und wird überall in der App angezeigt. ${db.strap ? 'Beim Verbinden zeigt die Auswahl nur deinen Gurt.' : ''}</p></div>
+    <p class="soft">Welcher ist deiner? Die Nummer steht auch seitlich auf deinem Polar-Sensor.</p></div>`;
+  const p = $('#btPulse'); if (p) p.textContent = fresh() || '--';
+}
+/* Während der Fahrt: Gurt prüfen oder wechseln, die Zeit läuft weiter */
+function rideStrap(){
+  const b = [['Zurück zur Fahrt']];
+  if (db.strap && !(hr.on && !foreign())) b.push(['Meinen Gurt verbinden', () => connect(false)]);
+  b.push([hr.on || db.strap ? 'Anderen Gurt wählen' : 'Gurt verbinden', () => connect(true)]);
+  if (hr.dev) b.push(['Trennen', () => { release(); hr.msg = ''; }]);
+  ask('Pulsgurt', hr.on ? nick(strapName()) + (foreign() ? '. Das ist nicht dein gemerkter Gurt.' : ' ist verbunden.') : hr.dev ? 'Verbindung verloren, die App sucht weiter.' : 'Kein Gurt verbunden.', b);
 }
 
 /* ===== Töne: mischen sich mit Spotify ===== */
@@ -220,27 +280,66 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } cat
 function wakeAudio(){
   try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state !== 'running') ctx.resume().catch(() => {}); } catch (e) {}
 }
-document.addEventListener('click', () => { if (ride || ctx) wakeAudio(); });
+document.addEventListener('click', () => { if (ride || ctx) wakeAudio(); if (ride && ride.mute) { ride.mute = false; msg(''); signal('pre'); } });
+/* Töne als Datei abspielen: läuft neben Spotify und braucht keine dauernd offene Tonausgabe.
+   Klappt das einmal nicht, springt die direkte Tonerzeugung ein. Format: [Frequenz, Dauer, Startzeit] */
 const TONE = {
-  tick: [[660, .09]], up: [[1047, .75]], down: [[523, .32], [392, .5]], hint: [[740, .1], [740, .1]],
-  done: [[523, .16], [659, .16], [784, .16], [1047, .55]]
+  pre: [[587, .14, 0], [784, .22, .17]],
+  count: [[660, .1, 0], [660, .1, 1], [660, .1, 2]],
+  up: [[1047, .8, 0]], down: [[523, .32, 0], [392, .5, .4]], hint: [[740, .1, 0], [740, .1, .18]],
+  done: [[523, .16, 0], [659, .16, .24], [784, .16, .48], [1047, .55, .72]]
 };
-function tone(name, delay = 0){
-  if (!ctx) return;
-  try {
-    if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    let t = ctx.currentTime + .04 + delay;
-    const g0 = name === 'hint' || name === 'tick' ? .5 : .95;
-    for (const [f, len] of TONE[name]) {
-      const o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'triangle'; o.frequency.value = f;
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(g0, t + .012);
-      g.gain.setValueAtTime(g0, t + len - .03); g.gain.linearRampToValueAtTime(0, t + len);
-      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + .02); t += len + .08;
-    }
-  } catch (e) {}
+const LOUD = {hint: .55, count: .7};
+const clips = {};
+let player = null;
+function clipUrl(name){
+  if (clips[name]) return clips[name];
+  const notes = TONE[name], sr = 22050, pad = .03, len = Math.ceil((Math.max(...notes.map(n => n[2] + n[1])) + pad + .12) * sr), b = new DataView(new ArrayBuffer(44 + len * 2));
+  const str = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); b.setUint32(4, 36 + len * 2, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, 'data'); b.setUint32(40, len * 2, true);
+  for (const [f, d, at] of notes) for (let i = 0; i < Math.floor(d * sr); i++) {
+    const x = i / sr, env = Math.max(0, Math.min(1, x / .012, (d - x) / .03));
+    b.setInt16(44 + (Math.floor((at + pad) * sr) + i) * 2, Math.asin(Math.sin(2 * Math.PI * f * x)) / 1.5708 * env * 31000 * (LOUD[name] || 1), true);
+  }
+  return clips[name] = URL.createObjectURL(new Blob([b.buffer], {type: 'audio/wav'}));
 }
-const signal = n => { if (ride && ride.signal) tone(n); };
+function synth(name){
+  if (!ctx) return false;
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  const t0 = ctx.currentTime + .04, g0 = LOUD[name] || 1;
+  for (const [f, len, at] of TONE[name]) {
+    const t = t0 + at, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(g0, t + .012);
+    g.gain.setValueAtTime(g0, t + len - .03); g.gain.linearRampToValueAtTime(0, t + len);
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + len + .02);
+  }
+  return ctx.state === 'running';
+}
+/* Gibt zurück, auf welchem Weg der Ton lief, für das Tonprotokoll */
+async function tone(name){
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'ambient') navigator.audioSession.type = 'ambient'; } catch (e) {}
+  try {
+    if (!player) { player = new Audio(); player.preload = 'auto'; }
+    player.src = clipUrl(name);
+    await Promise.race([player.play(), new Promise((_, no) => setTimeout(() => no(new Error('Zeit')), 1200))]);
+    return 'Datei';
+  } catch (e) {
+    if (e.name === 'AbortError') return 'ersetzt';
+    try { player.pause(); } catch (x) {}
+    try { return synth(name) ? 'Ersatz' : 'stumm (' + e.name + ')'; } catch (x) { return 'stumm (' + e.name + ')'; }
+  }
+}
+const hush = () => { try { if (player) player.pause(); } catch (e) {} };
+function signal(name){
+  const r = ride; if (!r || !r.signal) return;
+  const at = r.hr.length;
+  tone(name).then(way => {
+    (r.log = r.log || []).push([at, name, way]); if (r.log.length > 250) r.log.shift();
+    if (way.startsWith('stumm') && ride === r) { r.mute = true; msg('Ton ist blockiert. Tippe einmal auf den Bildschirm.'); }
+  });
+}
 
 /* ===== Sprüche, nur als Text ===== */
 const Q = {
@@ -266,7 +365,7 @@ function ask(head, text, buttons){
 
 /* ===== Bildschirme ===== */
 let screen = 'home', shown = null;
-function go(s, arg){ screen = s; shown = arg; ({home, profil, planBase, planInt, result, history: hist})[s](arg); window.scrollTo(0, 0); }
+function go(s, arg){ screen = s; shown = arg; ({home, profil, planBase, planInt, result, bt, history: hist})[s](arg); window.scrollTo(0, 0); }
 
 function home(){
   const m = maxPulse(), pb = plan('base', db.base, m), pi = plan('int', db.int, m), last = db.rides[0];
@@ -280,15 +379,29 @@ function home(){
     <div class="pick later"><span class="between"><span class="t">Tempo &amp; Sweet Spot</span><span>Später</span></span></div>
     <div class="push">
       <button class="hist" data-go="profil" style="border-top:1px solid #B9C6CE;min-height:52px"><span>${db.profil.mode === 'age' ? 'Alter ' + db.profil.age + ', ' : ''}Maximalpuls ${m}</span><u>Ändern</u></button>
+      <button class="hist" data-go="bt" style="border-top:1px solid #B9C6CE;min-height:52px"><span>${db.strap ? 'Mein Gurt: ' + esc(nick(db.strap)) : 'Kein Gurt gemerkt'}</span><u>Bluetooth</u></button>
       <button class="hist" data-go="history" style="border-top:1px solid #B9C6CE;min-height:52px"><span>${last ? 'Letzte Fahrt: ' + date(last.t0) : 'Noch keine Fahrt gespeichert'}</span><u>Alle Fahrten</u></button>
       <p class="soft" style="padding-top:6px">Version ${VERSION}</p>
     </div></div>`;
   paintStrap();
 }
 
-const stepper = (name, hint, val, key, min, max, step = 1, v) => `<div class="step"><div class="n"><b>${name}</b><span>${hint}</span></div>
-  <button class="pm" data-step="${key}" data-d="${-step}" data-min="${min}" data-max="${max}" aria-label="${name} verringern" ${v <= min ? 'disabled' : ''}>−</button><div class="v" aria-live="polite">${val}</div>
+/* unit: Zahl zum Antippen und Eintippen, sonst fester Text */
+const stepper = (name, hint, val, key, min, max, step, v, unit) => `<div class="step"><div class="n"><b>${name}</b><span>${hint}</span></div>
+  <button class="pm" data-step="${key}" data-d="${-step}" data-min="${min}" data-max="${max}" aria-label="${name} verringern" ${v <= min ? 'disabled' : ''}>−</button>${unit === undefined ? `<div class="v" aria-live="polite">${val}</div>` : `<label class="v${unit ? '' : ' solo'}"><input inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="done" autocomplete="off" value="${v}" data-type="${key}" data-min="${min}" data-max="${max}" aria-label="${name}">${unit}</label>`}
   <button class="pm" data-step="${key}" data-d="${step}" data-min="${min}" data-max="${max}" aria-label="${name} erhöhen" ${v >= max ? 'disabled' : ''}>+</button></div>`;
+function setVal(key, n, min, max){
+  const [g, k] = key.split('.');
+  const b = db.base;
+  if (key === 'base.total') min = Math.ceil((b.warm + b.cool + 1) / 5) * 5;
+  if (key === 'base.warm') max = b.total - b.cool - 1;
+  if (key === 'base.cool') max = b.total - b.warm - 1;
+  if (key === 'base.main') max = 240 - b.warm - b.cool;
+  n = Math.min(max, Math.max(min, n));
+  /* Zone 2 ist die Differenz: ändert sie sich, wächst oder schrumpft die Gesamtdauer mit */
+  if (key === 'base.main') db.base.total += n - (db.base.total - db.base.warm - db.base.cool); else db[g][k] = n;
+  save();
+}
 
 function profil(){
   const p = db.profil, m = maxPulse(), age = p.mode === 'age';
@@ -296,7 +409,7 @@ function profil(){
     ${db.seen ? '<button class="link" data-go="home">Zurück</button>' : ''}
     <h1>Deine Pulszonen</h1>
     <div class="seg"><button data-mode="age" aria-pressed="${age}">Nach Alter</button><button data-mode="own" aria-pressed="${!age}">Selbst gemessen</button></div>
-    <div class="card" style="padding:6px 16px 12px">${age ? stepper('Alter', 'in Jahren', p.age, 'profil.age', 14, 90, 1, p.age) : stepper('Maximalpuls', 'dein Messwert', p.own, 'profil.own', 120, 220, 1, p.own)}
+    <div class="card" style="padding:6px 16px 12px">${age ? stepper('Alter', 'in Jahren', p.age, 'profil.age', 14, 90, 1, p.age, '') : stepper('Maximalpuls', 'dein Messwert', p.own, 'profil.own', 120, 220, 1, p.own, '')}
       <div class="between" style="border-top:1px solid var(--line);padding-top:10px"><span>${age ? '220 − ' + p.age + ' = Maximalpuls' : 'Maximalpuls'}</span><span class="num" style="font-size:28px">${m} bpm</span></div></div>
     <div style="display:flex;flex-direction:column;gap:4px">${[1,2,3,4,5].map(z => `<div class="zone" style="background:${Z[z].c};color:${Z[z].fg}"><div><b>Zone ${z}, ${Z[z].name}</b><span>${Z[z].a} bis ${Z[z].b} %</span></div><div class="num">${loOf(z, m)}–${hiOf(z, m)}</div></div>`).join('')}</div>
     <p class="soft">Die Formel ist ein Richtwert. Dein echter Maximalpuls kann gut 10 Schläge darüber oder darunter liegen.</p>
@@ -306,19 +419,20 @@ function profil(){
 const switches = () => `<div class="card" style="padding:4px 16px">
   <button class="switch" data-flip="signal" aria-pressed="${db.signal}"><span>Signalton bei Wechsel</span><i></i></button>
   <button class="switch" data-flip="quotes" aria-pressed="${db.quotes}" style="border-top:1px solid var(--line)"><span>Motivationssprüche als Text</span><i></i></button>
-  ${db.signal ? '<div class="between" style="border-top:1px solid var(--line);align-items:center;padding:8px 0"><span class="soft">Stummmodus am iPhone aus?</span><button class="second" data-do="testTone" style="width:auto;padding:6px 14px;min-height:44px;white-space:nowrap">Töne testen</button></div>' : ''}</div>`;
-const coolNote = w => `<p class="soft">Ende erst nach 5 min am Stück mit Puls bis ${hiOf(1, maxPulse())}. Bis dahin wird das ${w} verlängert.</p>`;
+  <button class="switch" data-flip="gate" aria-pressed="${db.gate}" style="border-top:1px solid var(--line)"><span>Ende erst nach 5 min Puls bis ${hiOf(1, maxPulse())}</span><i></i></button>
+  ${db.signal ? '<div class="between" style="border-top:1px solid var(--line);align-items:center;padding:8px 0"><span class="soft" id="toneMsg">Stummmodus am iPhone aus?</span><button class="second" data-do="testTone" style="width:auto;padding:6px 14px;min-height:44px;white-space:nowrap">Töne testen</button></div>' : ''}</div>`;
+const coolNote = (w, c) => !db.gate ? '' : `<p class="soft">${c < 5 ? `Mit ${c} min ist das ${w} kürzer als die 5-Minuten-Regel und wird verlängert. Für kurze Tests kannst du sie ausschalten.` : `Liegt dein Puls am Ende noch keine 5 min am Stück so niedrig, wird das ${w} verlängert.`}</p>`;
 
 function planBase(){
   const c = db.base, m = maxPulse(), p = plan('base', c, m), cap = 'Zone 1, bis ' + hiOf(1, m);
   app.innerHTML = `<div class="page"><button class="link" data-go="home">Zurück</button>
     <div class="between"><h1 style="font-size:34px">Grundlagenausdauer</h1><span class="num" style="font-size:28px;white-space:nowrap">${c.total} min</span></div>${bars(p, 48)}
     <div class="card" style="padding:4px 8px 4px 16px">
-      ${stepper('Gesamtdauer', '60 bis 120 min', c.total + ' min', 'base.total', 60, 120, 5, c.total)}
-      ${stepper('Einfahren', cap, c.warm + ' min', 'base.warm', 10, 20, 1, c.warm)}
-      ${stepper('Ausfahren', cap, c.cool + ' min', 'base.cool', 10, 20, 1, c.cool)}
-      <div class="step" style="padding-right:8px"><div class="n"><b>Gleichmäßig in Zone 2</b><span>Puls ${loOf(2, m)} bis ${hiOf(2, m)}</span></div><div class="num" style="font-size:23px">${c.total - c.warm - c.cool} min</div></div></div>
-    ${switches()}${coolNote('Ausfahren')}
+      ${stepper('Gesamtdauer', 'in 5-min-Schritten', '', 'base.total', Math.ceil((c.warm + c.cool + 1) / 5) * 5, 240, 5, c.total, 'min')}
+      ${stepper('Einfahren', cap, '', 'base.warm', 1, c.total - c.cool - 1, 1, c.warm, 'min')}
+      ${stepper('Ausdauer', 'Zone 2, ' + loOf(2, m) + ' bis ' + hiOf(2, m), '', 'base.main', 1, 240 - c.warm - c.cool, 1, c.total - c.warm - c.cool, 'min')}
+      ${stepper('Ausfahren', cap, '', 'base.cool', 1, c.total - c.warm - 1, 1, c.cool, 'min')}</div>
+    ${switches()}${coolNote('Ausfahren', c.cool)}
     <button class="big push" data-start="base">Training starten</button></div>`;
 }
 function planInt(){
@@ -326,13 +440,13 @@ function planInt(){
   app.innerHTML = `<div class="page"><button class="link" data-go="home">Zurück</button>
     <div class="between"><h1>Intervalle</h1><span class="num" style="font-size:28px;white-space:nowrap">${mins(planSec(p))}</span></div>${bars(p, 56)}
     <div class="card" style="padding:4px 8px 4px 16px">
-      ${stepper('Einfahren', 'Puls bis ' + hiOf(2, m), c.warm + ' min', 'int.warm', 5, 20, 1, c.warm)}
-      ${stepper('Wiederholungen', 'zügig und locker', c.reps + ' ×', 'int.reps', 1, 12, 1, c.reps)}
-      ${stepper('Zügig', 'Dauer je Intervall', c.work + ' min', 'int.work', 1, 15, 1, c.work)}
+      ${stepper('Einfahren', 'Puls bis ' + hiOf(2, m), '', 'int.warm', 1, 60, 1, c.warm, 'min')}
+      ${stepper('Wiederholungen', 'zügig und locker', '', 'int.reps', 1, 20, 1, c.reps, '×')}
+      ${stepper('Zügig', 'Dauer je Intervall', '', 'int.work', 1, 30, 1, c.work, 'min')}
       ${stepper('Zielzone', 'Puls ' + loOf(c.zone, m) + ' bis ' + hiOf(c.zone, m), 'Zone ' + c.zone, 'int.zone', 3, 5, 1, c.zone)}
-      ${stepper('Locker', 'Puls bis ' + hiOf(2, m), c.rest + ' min', 'int.rest', 1, 10, 1, c.rest)}
-      ${stepper('Ausrollen', 'Puls bis ' + hiOf(1, m), c.cool + ' min', 'int.cool', 5, 20, 1, c.cool)}</div>
-    ${switches()}${coolNote('Ausrollen')}
+      ${stepper('Locker', 'Puls bis ' + hiOf(2, m), '', 'int.rest', 1, 30, 1, c.rest, 'min')}
+      ${stepper('Ausrollen', 'Puls bis ' + hiOf(1, m), '', 'int.cool', 1, 60, 1, c.cool, 'min')}</div>
+    ${switches()}${coolNote('Ausrollen', c.cool)}
     <button class="big push" data-start="int">Training starten</button></div>`;
 }
 
@@ -345,19 +459,21 @@ async function keepAwake(){
 }
 function begin(type){
   wakeAudio();
+  if (db.signal && !hr.on) tone('pre');
   if (!hr.on) { ask('Ohne Pulsgurt fahren?', 'Der Gurt ist nicht verbunden. Ohne ihn laufen nur Zeit und Signale, dein Puls wird nicht aufgezeichnet.', [['Gurt verbinden', connect2(type)], ['Ohne Gurt starten', () => launch(type)], ['Abbrechen']]); return; }
+  if (foreign()) { ask('Fremder Gurt', `Verbunden ist ${nick(strapName())}, gemerkt ist ${nick(db.strap)}.`, [['Meinen Gurt verbinden', connect2(type)], ['Trotzdem starten', () => launch(type)], ['Abbrechen']]); return; }
   launch(type);
 }
-const connect2 = type => async () => { await connect(); if (hr.on) launch(type); else if (navigator.bluetooth) ask('Nicht verbunden', hr.msg, [['Noch einmal', connect2(type)], ['Abbrechen']]); };
+const connect2 = type => async () => { await connect(false); if (hr.on && !foreign()) { if ($('#dlg').open) $('#dlg').close(); launch(type); } else if (navigator.bluetooth) ask('Nicht verbunden', hr.msg, [['Noch einmal', connect2(type)], ['Abbrechen']]); };
 function launch(type){
   const m = maxPulse(), c = {...(type === 'base' ? db.base : db.int)};
   const p = plan(type, c, m);
   ride = {v: 1, id: Date.now(), type, cfg: c, max: m, phases: p, starts: [0], idx: 0, t0: Date.now(), pausedMs: 0, pauseAt: 0, pauses: [], hr: [],
-    signal: db.signal, quotes: db.quotes, okRun: 0, okBest: 0, slip: 0, met: false, ext: false, noPulse: 0, out: 0, lastHint: -99, ticked: -1, qAt: -1};
+    signal: db.signal, quotes: db.quotes, gate: db.gate, strap: hr.on ? strapName() : '', log: [], warned: -1, okRun: 0, okBest: 0, slip: 0, met: false, ext: false, noPulse: 0, out: 0, lastHint: -99, ticked: -1, qAt: -1};
   enterRide(true);
 }
 function enterRide(first){
-  wakeAudio(); rideView(); msg(ride.quotes ? quote(ride.phases[ride.idx].k === 'work' ? 'work' : ride.phases[ride.idx].k) : '');
+  wakeAudio(); signal(first ? 'up' : 'pre'); rideView(); msg(ride.quotes ? quote(ride.phases[ride.idx].k === 'work' ? 'work' : ride.phases[ride.idx].k) : '');
   if (first) flash(ride.phases[0].label, mins(ride.phases[0].dur));
   history.pushState({ride: 1}, '');
   keepAwake().then(ok => { if (!ok && !warnedLock && ride) { warnedLock = true; msg('Stell die automatische Sperre auf „Nie“, sonst geht der Bildschirm aus.'); } });
@@ -366,7 +482,7 @@ function enterRide(first){
 function rideView(){
   app.innerHTML = `<div id="ride"><div class="in">
     <div class="between"><h1 id="rName"></h1><span id="rTotal" style="font-weight:600;font-variant-numeric:tabular-nums"></span></div>
-    <div><div style="display:flex;align-items:baseline;gap:10px"><div id="rBpm">--</div><div style="font-size:22px;font-weight:600">bpm</div></div><div id="rState"></div>
+    <div style="position:relative"><button id="rBt" data-do="rideStrap" aria-label="Pulsgurt"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7.5l11 9L12 21V3l5.5 4.5-11 9"/></svg></button><div style="display:flex;align-items:baseline;gap:10px"><div id="rBpm">--</div><div style="font-size:22px;font-weight:600">bpm</div></div><div id="rState"></div>
       <div class="range"><div class="t"></div><div class="m" hidden></div></div><div class="ends"><span></span><span></span></div></div>
     <div class="rest"><div><div style="font-weight:600" id="rLabel">Restzeit</div><div id="rLeft"></div></div><div id="rNext"></div></div>
     <div id="rMsg"></div>
@@ -419,12 +535,16 @@ function tick(){
   const into = el - start, left = p.dur - into;
   if (p.k === 'cool') {
     if (left <= 0) {
-      if (ride.met || ride.noPulse > 60 || !ride.hr.slice(start).some(x => x)) { finish(true); return; }
+      if (ride.gate === false || ride.met || ride.noPulse > 60 || !ride.hr.slice(start).some(x => x)) { finish(true); return; }
       if (!ride.ext) { ride.ext = true; signal('hint'); flash('Verlängert', 'Puls noch nicht lange genug unten'); }
     }
-  } else if (left <= 3.05 && left > 0) {
-    const s = Math.ceil(left - .05); if (s !== ride.ticked && s > 0) { ride.ticked = s; signal('tick'); }
-  } else ride.ticked = -1;
+  } else if (left <= 3.05) {
+    if (ride.ticked !== ride.idx) { ride.ticked = ride.idx; signal('count'); }
+  } else if (left <= 15.05 && ride.warned !== ride.idx) {
+    /* Nur vor einem härteren Abschnitt: 15 Sekunden vorher ein Hinweis */
+    ride.warned = ride.idx; const nx = ride.phases[ride.idx + 1];
+    if (nx.hi > p.hi) { signal('pre'); msg(`Gleich ${nx.k === 'main' ? 'Zone 2' : 'zügig'}: Puls ${goalOf(nx)}`); }
+  }
   say(p, into, left);
   paint(p, v, into, left, el);
 }
@@ -441,7 +561,7 @@ function second(v){
     /* Der Puls reagiert verzögert: am Anfang eines Abschnitts noch nicht warnen */
     const hi = v > p.hi && !(p.k === 'rest' && into < 90), lo = !p.cap && v < p.lo && into > (p.k === 'main' ? 180 : 90);
     ride.out = hi || lo ? ride.out + 1 : 0;
-    if (ride.out >= 10 && i - ride.lastHint >= 30) { ride.lastHint = i; signal('hint'); }
+    if (ride.out >= 10 && i - ride.lastHint >= 30 && p.dur - into > 20) { ride.lastHint = i; signal('hint'); }
   } else ride.out = 0;
   if (i % 10 === 9) liveSet({...ride, saved: Date.now()});
 }
@@ -463,7 +583,7 @@ function paint(p, v, into, left, el){
   $('#rLabel').textContent = over ? 'Verlängert um' : 'Restzeit';
   $('#rLeft').textContent = mmss(over ? -left : Math.ceil(left - .02));
   const rest = ride.tot - el; $('#rTotal').textContent = rest > 0 ? 'noch ' + mmss(Math.ceil(rest - .02)) + ' gesamt' : mmss(el) + ' gesamt';
-  if (p.k === 'cool') {
+  if (p.k === 'cool' && ride.gate !== false) {
     $('#rNext').innerHTML = `Puls bis ${p.hi}<br><b style="font-weight:600">${ride.met ? 'geschafft' : mmss(ride.okRun) + ' von 5:00'}</b>`;
     msg(ride.met ? (over ? '' : 'Ziel erreicht. Noch locker ausdrehen.') : 'Ganz wenig Widerstand, ruhig atmen.');
   }
@@ -474,12 +594,12 @@ function pause(){
   if (ride.pauseAt) {
     const ms = Date.now() - ride.pauseAt; ride.pauses.push([ride.hr.length, ms]); ride.pausedMs += ms; ride.pauseAt = 0;
     $('#rPause').textContent = 'Pause'; msg(ride.quotes ? 'Weiter geht es.' : ''); tick();
-  } else { ride.pauseAt = Date.now(); $('#rPause').textContent = 'Weiter'; msg('Pause. Die Zeit steht.'); liveSet({...ride, saved: Date.now()}); }
+  } else { ride.pauseAt = Date.now(); $('#rPause').textContent = 'Weiter'; hush(); msg('Pause. Die Zeit steht.'); liveSet({...ride, saved: Date.now()}); }
 }
 function askEnd(){
   if (!ride) return;
   const cool = ride.phases[ride.idx].k === 'cool';
-  ask('Training beenden?', cool && !ride.met ? 'Dein Puls war noch keine 5 Minuten am Stück unten. Das wird als „nicht erfüllt“ vermerkt.' : 'Die Fahrt wird bis hierhin gespeichert.',
+  ask('Training beenden?', cool && ride.gate !== false && !ride.met ? 'Dein Puls war noch keine 5 Minuten am Stück unten. Das wird als „nicht erfüllt“ vermerkt.' : 'Die Fahrt wird bis hierhin gespeichert.',
     [['Weiterfahren'], ['Beenden', () => finish(false), 'danger']]);
 }
 function finish(auto){
@@ -495,6 +615,7 @@ function finish(auto){
 }
 function pack(r, auto){
   const k = {v: 1, id: r.id, type: r.type, cfg: r.cfg, max: r.max, t0: r.t0, pauses: r.pauses, starts: r.starts, hr: r.hr, auto: !!auto};
+  k.log = r.log || []; k.strap = r.strap || ''; k.gate = r.gate !== false;
   k.cool = r.phases[r.idx].k === 'cool' ? {met: r.met, best: r.okBest, seen: r.hr.slice(r.starts[r.idx]).some(x => x)} : null;
   return k;
 }
@@ -534,17 +655,19 @@ function chart(r, a){
   const side = main ? `<text x="${Math.min(W - 4, X(main.b) + 4).toFixed(1)}" y="${Math.max(H0 + 5, Y(main.hi) + 5).toFixed(1)}" font-size="14" fill="#465A67">${main.hi}</text><text x="${Math.min(W - 4, X(main.b) + 4).toFixed(1)}" y="${Math.min(H1, Y(main.lo) + 5).toFixed(1)}" font-size="14" fill="#465A67">${main.lo}</text>` : '';
   return `<svg role="img" aria-label="Pulsverlauf, im Schnitt ${a.avg}, höchstens ${a.top}" viewBox="0 0 ${W} 182" style="display:block;width:100%;margin-top:8px">${g}<path d="${d}" fill="none" stroke="#12202B" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${txt}${side}<line x1="0" x2="${W}" y1="${H1 + .5}" y2="${H1 + .5}" stroke="#7B8D99"/><g font-size="14" fill="#465A67"><text x="0" y="177">0 min</text><text x="${W}" y="177" text-anchor="end">${mins(r.hr.length)}</text></g></svg>`;
 }
+const TN = {pre: 'Hinweis', count: 'Countdown', up: 'schneller', down: 'locker', hint: 'Puls', done: 'Ende'};
 function result(id){
   const r = db.rides.find(x => x.id === id); if (!r) { go('history'); return; }
   const a = analyse(r), work = a.seg.filter(s => s.k === 'work'), full = work.filter(s => s.b - s.a >= s.dur - 1).length, mx = Math.max(1, ...a.zs);
   const head = r.type === 'int' ? (full === r.cfg.reps ? (full === 1 ? 'Intervall geschafft' : `Alle ${full} Intervalle geschafft`) : `${full} von ${r.cfg.reps} Intervallen`) : (r.auto ? 'Grundlage geschafft' : 'Grundlagenausdauer');
   const cool = !r.cool ? 'vorher beendet' : !r.cool.seen ? 'ohne Puls nicht messbar' : r.cool.met ? 'erfüllt' : `nicht erfüllt, ${mmss(r.cool.best)} von 5:00`;
   app.innerHTML = `<div class="page"><button class="link" data-go="history">Alle Fahrten</button>
-    <div><h1>${head}</h1><p style="margin-top:8px">${date(r.t0, true)}</p><p>${mmss(r.hr.length)} Fahrzeit${a.n ? `, Puls im Schnitt ${a.avg}, höchstens ${a.top}` : ''}</p><p>5 min Puls bis ${hiOf(1, r.max)}: ${cool}</p></div>
+    <div><h1>${head}</h1><p style="margin-top:8px">${date(r.t0, true)}</p><p>${mmss(r.hr.length)} Fahrzeit${a.n ? `, Puls im Schnitt ${a.avg}, höchstens ${a.top}` : ''}</p>${r.strap ? `<p>Gurt: ${esc(nick(String(r.strap)))}</p>` : ''}${r.gate === false ? '' : `<p>5 min Puls bis ${hiOf(1, r.max)}: ${cool}</p>`}</div>
     ${a.n ? `<div class="card" style="padding:16px 14px 10px"><h2>${work.length && work.length <= 7 ? 'Höchster Puls je Intervall' : 'Pulsverlauf'}</h2>${chart(r, a)}</div>
     ${work.length ? `<div class="card"><h2 style="margin-bottom:10px">Deine Intervalle</h2><table><thead><tr><th>Nr.</th><th>Schnitt</th><th>Höchster</th><th>Im Ziel</th><th>Erholung<br>nach 1 min</th></tr></thead><tbody>${work.map(s => `<tr><td>${s.n}</td><td>${s.avg || '–'}</td><td>${s.top || '–'}</td><td>${mmss(s.hit)}</td><td>${s.drop === null ? '–' : s.drop >= 0 ? '−' + s.drop : '+' + -s.drop}</td></tr>`).join('')}</tbody></table><p class="soft" style="margin-top:8px">Erholung: So viele Schläge fiel dein Puls in der ersten Minute danach.</p></div>` : ''}
     <div class="card"><h2 style="margin-bottom:12px">Zeit in jeder Zone</h2><div class="zt">${[1,2,3,4,5].map(z => `<span>Zone ${z}</span><i style="width:${a.zs[z] / mx * 100}%;background:${Z[z].c}"></i><b>${mmss(a.zs[z])}</b>`).join('')}${a.zs[0] ? `<span>Darunter</span><i style="width:${a.zs[0] / mx * 100}%;background:#DCE4E8"></i><b>${mmss(a.zs[0])}</b>` : ''}</div></div>
     <div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Für Strava</h2><button class="big" data-do="share">Datei teilen</button><div class="row2"><button class="second" data-do="download">Speichern</button><button class="second" data-do="copy">Inhalt kopieren</button></div><p class="soft" id="fileMsg">Sichere die Datei in „Dateien“ und lade sie im Browser unter strava.com/upload/select hoch.</p></div>` : '<div class="note">Für diese Fahrt gibt es keine Pulswerte.</div>'}
+    ${Array.isArray(r.log) && r.log.length ? `<details class="card"><summary style="min-height:30px;cursor:pointer">Tonprotokoll, ${r.log.length} Signale</summary><p class="soft" style="margin-top:8px;overflow-wrap:anywhere">${esc(r.log.map(x => mmss(+x[0]) + ' ' + (TN[x[1]] || '?') + ': ' + x[2]).join(' | '))}</p></details>` : ''}
     <button class="link danger" data-do="del">Fahrt löschen</button>
     <button class="big push" data-go="home">Fertig</button></div>`;
 }
@@ -556,6 +679,7 @@ function hist(){
     try {
       const d = JSON.parse(await e.target.files[0].text()); if (!Array.isArray(d.rides)) throw 0;
       const good = d.rides.filter(r => r && Number.isFinite(r.id) && Number.isFinite(r.t0) && Number.isFinite(r.max) && ['base','int'].includes(r.type) && r.cfg && Object.values(r.cfg).every(Number.isFinite) && [r.hr, r.starts].every(x => Array.isArray(x) && x.every(Number.isFinite)) && Array.isArray(r.pauses) && r.pauses.every(x => Array.isArray(x) && x.every(Number.isFinite)) && !db.rides.some(x => x.id === r.id));
+      if (d.names && typeof d.names === 'object') for (const [n, v] of Object.entries(d.names)) if (typeof v === 'string' && v && n.length < 60 && !(Object.hasOwn(db.names, n) && db.names[n])) db.names[n] = v.slice(0, 24);
       db.rides = db.rides.concat(good).sort((a, b) => b.t0 - a.t0); save(); hist(); $('#fileMsg').textContent = good.length + ' Fahrten eingelesen.';
     } catch (x) { $('#fileMsg').textContent = 'Diese Datei konnte nicht gelesen werden.'; }
   };
@@ -592,17 +716,27 @@ async function copy(text){
 
 /* ===== Bedienung ===== */
 const DO = {
-  connect, pause, end: askEnd,
+  connect: () => connect(false), pause, end: askEnd, rideStrap,
+  other: () => connect(true),
+  mine(){ db.strap = strapName(); save(); bt(); },
+  release(){ release(); hr.msg = ''; bt(); },
   seen(){ db.seen = true; save(); go('home'); },
-  testTone(){ wakeAudio(); tone('tick', .1); tone('tick', .6); tone('up', 1.1); tone('down', 2.5); },
-  resume(){ const l = liveGet(); if (!l) return go('home'); ride = l; if (l.pauseAt) { const ms = Date.now() - l.pauseAt; l.pauses.push([l.hr.length, ms]); l.pausedMs += ms; l.pauseAt = 0; } ride.zNew = ride.zShown = undefined; enterRide(false); if (!hr.on) connect(); },
+  async testTone(){
+    wakeAudio(); if (DO.busy) return; DO.busy = true;
+    for (const [n, t, ms] of [['pre', '15 s vor dem harten Teil', 1900], ['count', 'Letzte 3 Sekunden', 3000], ['up', 'Jetzt schneller', 1900], ['down', 'Jetzt locker', 1900], ['hint', 'Puls außerhalb des Ziels', 1500]]) {
+      if (ride || !$('#toneMsg')) break; $('#toneMsg').textContent = t; const w = await tone(n); if (w.startsWith('stumm')) { $('#toneMsg').textContent = 'Ton ist blockiert'; break; }
+      await new Promise(r => setTimeout(r, ms));
+    }
+    DO.busy = false; const e = $('#toneMsg'); if (e && !e.textContent.includes('blockiert')) e.textContent = 'Stummmodus am iPhone aus?';
+  },
+  resume(){ const l = liveGet(); if (!l) return go('home'); ride = l; if (l.pauseAt) { const ms = Date.now() - l.pauseAt; l.pauses.push([l.hr.length, ms]); l.pausedMs += ms; l.pauseAt = 0; } ride.zNew = ride.zShown = undefined; enterRide(false); if (!hr.on) connect(false); },
   rescue(){ const l = liveGet(); liveSet(null); if (l && l.hr.length) { const k = pack(l, false); store(k); go('result', k.id); } else go('home'); },
   dropLive(){ ask('Fahrt verwerfen?', 'Die unterbrochene Fahrt wird gelöscht.', [['Behalten'], ['Verwerfen', () => { liveSet(null); go('home'); }, 'danger']]); },
   del(){ const id = shown; ask('Fahrt löschen?', 'Das lässt sich nicht rückgängig machen.', [['Behalten'], ['Löschen', () => { db.rides = db.rides.filter(r => r.id !== id); save(); go('history'); }, 'danger']]); },
   share(){ const r = cur(); share('Training_' + stamp(r.t0) + '.tcx', tcx(r), 'application/xml'); },
   download(){ const r = cur(); download('Training_' + stamp(r.t0) + '.tcx', tcx(r)); },
   copy(){ copy(tcx(cur())); },
-  backup(){ share('Puls-Trainer_Sicherung_' + stamp(Date.now()) + '.json', JSON.stringify({rides: db.rides}), 'application/json'); },
+  backup(){ share('Puls-Trainer_Sicherung_' + stamp(Date.now()) + '.json', JSON.stringify({rides: db.rides, names: db.names}), 'application/json'); },
   restore(){ $('#file').click(); }
 };
 const cur = () => db.rides.find(r => r.id === shown);
@@ -611,14 +745,30 @@ app.addEventListener('click', e => {
   if (d.go) go(d.go);
   else if (d.do) DO[d.do]();
   else if (d.start) begin(d.start);
+  else if (d.drop) { const n = d.drop; ask('Gurt entfernen?', nick(n) + (n === db.strap ? ' wird vergessen. Beim nächsten Verbinden zeigt die App wieder alle Gurte.' : ' wird aus dem Verzeichnis gelöscht.'), [['Behalten'], ['Entfernen', () => { delete db.names[n]; if (n === db.strap) db.strap = ''; save(); bt(); }, 'danger']]); }
   else if (d.ride) go('result', +d.ride);
   else if (d.mode) { if (d.mode === 'own' && db.profil.mode === 'age') db.profil.own = maxPulse(); db.profil.mode = d.mode; save(); profil(); }
   else if (d.flip) { db[d.flip] = !db[d.flip]; save(); ({planBase, planInt})[screen](); }
   else if (d.step) {
-    const [g, k] = d.step.split('.'); db[g][k] = Math.min(+d.max, Math.max(+d.min, db[g][k] + +d.d)); save();
+    const [g, k] = d.step.split('.'), D = +d.d, t = db.base.total;
+    const now = d.step === 'base.main' ? t - db.base.warm - db.base.cool : db[g][k];
+    setVal(d.step, d.step === 'base.total' ? (D > 0 ? Math.floor(t / 5) * 5 + 5 : Math.ceil(t / 5) * 5 - 5) : now + D, +d.min, +d.max);
     const y = window.scrollY; ({profil, planBase, planInt})[screen](); window.scrollTo(0, y);
     const n = $(`[data-step="${d.step}"][data-d="${d.d}"]`); if (n && !n.disabled) n.focus({preventScroll: true});
   }
+});
+app.addEventListener('focusin', e => { if (e.target.dataset.type) setTimeout(() => { if (document.activeElement === e.target) try { e.target.select(); } catch (x) {} }, 0); });
+app.addEventListener('input', e => { const n = e.target.dataset.nick; if (n) { db.names[n] = e.target.value.trim().slice(0, 24); save(); } });
+app.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.dataset.type || e.target.dataset.nick)) e.target.blur(); });
+app.addEventListener('change', e => {
+  const d = e.target.dataset;
+  if (d.nick) { setTimeout(() => { if (screen === 'bt' && !ride && !(document.activeElement && document.activeElement.dataset.nick) && !$('#dlg').open) { const y = window.scrollY; bt(); window.scrollTo(0, y); } }, 250); return; }
+  if (!d.type) return;
+  let n = parseInt(e.target.value, 10);
+  if (Number.isFinite(n)) { if (d.type === 'base.total') n = Math.round(n / 5) * 5; setVal(d.type, n, +d.min, +d.max); }
+  app.querySelectorAll('[data-type]').forEach(x => { const [g, k] = x.dataset.type.split('.'); if (x !== document.activeElement || x === e.target) x.value = x.dataset.type === 'base.main' ? db.base.total - db.base.warm - db.base.cool : db[g][k]; });
+  /* erst nach dem Antippen des nächsten Knopfes neu zeichnen */
+  const was = screen; setTimeout(() => { if (screen === was && !ride && !(document.activeElement && document.activeElement.dataset.type)) ({profil, planBase, planInt})[screen](); }, 250);
 });
 setInterval(() => { if (!ride) paintStrap(); }, 2000);
 go(db.seen ? 'home' : 'profil');
